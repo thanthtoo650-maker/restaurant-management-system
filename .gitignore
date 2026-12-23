@@ -1,0 +1,32 @@
+# Environment / Secret files
+.env
+.env.*
+!.env.example
+
+# Database credentials / local configuration backup
+config/database.local.php
+
+# Uploaded customer files
+uploads/payment_screenshots/*
+uploads/customer/*
+uploads/temp/*
+
+# User uploaded files (if they contain private data)
+uploads/
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.bak
+*.old
+.DS_Store
+Thumbs.db
+
+# IDE settings
+.vscode/
+.idea/
+
+# Operating system files
+desktop.ini
