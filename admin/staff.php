@@ -296,12 +296,31 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         header("Location: staff.php?success=1");
                         exit;
 
-                    } catch (Throwable $e) {
+} catch (Throwable $e) {
 
-                        $conn->rollback();
+    // Write the real database error to Railway logs
+    error_log(
+        "[STAFF_CREATE_ERROR] " . $e->getMessage()
+    );
 
-                        $error = "Unable to create staff account. Please check the database.";
-                    }
+    try {
+        $conn->rollback();
+    } catch (Throwable $rollbackError) {
+        error_log(
+            "[STAFF_ROLLBACK_ERROR] " . $rollbackError->getMessage()
+        );
+    }
+
+    // Keep the public-facing message generic
+    $error = "Unable to create staff account. Please check Railway Logs.";
+}
+
+                    // } catch (Throwable $e) {
+
+                    //     $conn->rollback();
+
+                    //     $error = "Unable to create staff account. Please check the database.";
+                    // }
                 }
             }
         }
