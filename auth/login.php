@@ -1,7 +1,13 @@
-<?php
-session_start();
 
-require_once "../config/database.php";
+<?php
+// IMPORTANT: This file must be saved as UTF-8 (without BOM).
+// No spaces or blank lines are allowed before this opening PHP tag.
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once __DIR__ . "/../config/database.php";
 
 $error = "";
 
@@ -35,7 +41,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         if (password_verify($password, $user["password"])) {
 
-            session_regenerate_id(true);
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
 
             $_SESSION["user_id"] = $user["id"];
             $_SESSION["name"] = $user["name"];
@@ -64,6 +72,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 default:
                     $error = "Your role is not recognized.";
+                    unset(
+                        $_SESSION["user_id"],
+                        $_SESSION["name"],
+                        $_SESSION["email"],
+                        $_SESSION["role"]
+                    );
             }
 
         } else {
@@ -77,14 +91,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $stmt->close();
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Staff Login</title>
 
     <style>
@@ -106,6 +117,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             background: white;
             padding: 35px;
             width: 360px;
+            max-width: calc(100% - 30px);
             border-radius: 12px;
             box-shadow: 0 3px 15px #ccc;
         }
@@ -146,40 +158,34 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 </head>
 
 <body>
+    <div class="login-box">
 
-<div class="login-box">
+        <h2>Staff Login</h2>
 
-    <h2>Staff Login</h2>
+        <?php if ($error !== ""): ?>
+            <p class="error">
+                <?= htmlspecialchars($error, ENT_QUOTES, "UTF-8") ?>
+            </p>
+        <?php endif; ?>
 
-    <?php if ($error !== ""): ?>
-        <p class="error">
-            <?= htmlspecialchars($error) ?>
-        </p>
-    <?php endif; ?>
+        <form method="POST">
+            <input
+                type="email"
+                name="email"
+                placeholder="Email Address"
+                required
+            >
 
-    <form method="POST">
+            <input
+                type="password"
+                name="password"
+                placeholder="Password"
+                required
+            >
 
-        <input
-            type="email"
-            name="email"
-            placeholder="Email Address"
-            required
-        >
+            <button type="submit">Login</button>
+        </form>
 
-        <input
-            type="password"
-            name="password"
-            placeholder="Password"
-            required
-        >
-
-        <button type="submit">
-            Login
-        </button>
-
-    </form>
-
-</div>
-
+    </div>
 </body>
 </html>
