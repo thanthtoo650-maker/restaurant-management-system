@@ -1,14 +1,4 @@
 <?php
-
-/*
-|--------------------------------------------------------------------------
-| Database Configuration
-|--------------------------------------------------------------------------
-| Supports both:
-| 1. Local XAMPP
-| 2. Railway MySQL
-*/
-
 date_default_timezone_set("Asia/Yangon");
 
 // Read environment variables

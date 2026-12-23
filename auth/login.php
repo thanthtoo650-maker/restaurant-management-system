@@ -1,4 +1,3 @@
-
 <?php
 // IMPORTANT: This file must be saved as UTF-8 (without BOM).
 // No spaces or blank lines are allowed before this opening PHP tag.
