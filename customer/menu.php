@@ -1,6 +1,6 @@
+
 <?php
 session_start();
-
 require_once "../config/database.php";
 
 $branchId = 1;
@@ -19,11 +19,10 @@ if (
 }
 
 $customerToken = $_SESSION["customer_token"];
-$customerSessionId = (int) $_SESSION["customer_session_id"];
-$tableSessionId = (int) $_SESSION["customer_table_session_id"];
-$tableId = (int) $_SESSION["customer_table_id"];
+$customerSessionId = (int)$_SESSION["customer_session_id"];
+$tableSessionId = (int)$_SESSION["customer_table_session_id"];
+$tableId = (int)$_SESSION["customer_table_id"];
 
-// Verify active customer session
 $stmt = $conn->prepare("
     SELECT id
     FROM customer_sessions
@@ -34,13 +33,7 @@ $stmt = $conn->prepare("
     LIMIT 1
 ");
 
-$stmt->bind_param(
-    "iis",
-    $customerSessionId,
-    $tableSessionId,
-    $customerToken
-);
-
+$stmt->bind_param("iis", $customerSessionId, $tableSessionId, $customerToken);
 $stmt->execute();
 $customer = $stmt->get_result()->fetch_assoc();
 $stmt->close();
@@ -56,14 +49,12 @@ if (!$customer) {
 $stmt = $conn->prepare("
     SELECT table_number
     FROM restaurant_tables
-    WHERE id = ?
-      AND branch_id = ?
+    WHERE id = ? AND branch_id = ?
     LIMIT 1
 ");
 
 $stmt->bind_param("ii", $tableId, $branchId);
 $stmt->execute();
-
 $table = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
@@ -103,19 +94,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         $action = $_POST["action"] ?? "";
 
-        // =====================================
         // TABLE FINISHED REQUEST
-        // =====================================
 
         if ($action === "table_finished") {
 
             $conn->begin_transaction();
 
             try {
-
-                // Lock the active table session.
-                // This prevents multiple customers from creating
-                // duplicate CLEAN tasks simultaneously.
 
                 $stmt = $conn->prepare("
                     SELECT id, status
@@ -128,24 +113,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     FOR UPDATE
                 ");
 
-                $stmt->bind_param(
-                    "iii",
-                    $tableSessionId,
-                    $branchId,
-                    $tableId
-                );
-
+                $stmt->bind_param("iii", $tableSessionId, $branchId, $tableId);
                 $stmt->execute();
                 $activeTableSession = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
                 if (!$activeTableSession) {
-                    throw new Exception(
-                        "This table session is no longer active."
-                    );
+                    throw new Exception("This table session is no longer active.");
                 }
-
-                // Check whether a CLEAN request already exists.
 
                 $stmt = $conn->prepare("
                     SELECT id, status
@@ -157,12 +132,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     FOR UPDATE
                 ");
 
-                $stmt->bind_param(
-                    "ii",
-                    $branchId,
-                    $tableSessionId
-                );
-
+                $stmt->bind_param("ii", $branchId, $tableSessionId);
                 $stmt->execute();
                 $existingTask = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -172,8 +142,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         "Your table has already been reported as finished. Please wait for the staff."
                     );
                 }
-
-                // Find the assigned active waiter.
 
                 $stmt = $conn->prepare("
                     SELECT waiter_id
@@ -186,13 +154,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     LIMIT 1
                 ");
 
-                $stmt->bind_param(
-                    "iii",
-                    $branchId,
-                    $tableId,
-                    $tableId
-                );
-
+                $stmt->bind_param("iii", $branchId, $tableId, $tableId);
                 $stmt->execute();
                 $waiter = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -203,9 +165,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     );
                 }
 
-                $waiterId = (int) $waiter["waiter_id"];
-
-                // Create CLEAN task for waiter.
+                $waiterId = (int)$waiter["waiter_id"];
 
                 $stmt = $conn->prepare("
                     INSERT INTO waiter_tasks (
@@ -218,19 +178,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     VALUES (?, ?, ?, 'CLEAN', 'PENDING')
                 ");
 
-                $stmt->bind_param(
-                    "iii",
-                    $branchId,
-                    $tableSessionId,
-                    $waiterId
-                );
-
+                $stmt->bind_param("iii", $branchId, $tableSessionId, $waiterId);
                 $stmt->execute();
                 $stmt->close();
 
-                // Notify assigned waiter.
-
-                $tableNumber = (string) $table["table_number"];
+                $tableNumber = (string)$table["table_number"];
 
                 $notificationTitle = "Table Finished Request";
 
@@ -268,22 +220,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             } catch (Throwable $e) {
 
                 $conn->rollback();
-
                 throw $e;
             }
         }
 
-        // =====================================
         // CART ACTIONS
-        // =====================================
 
-        elseif (
-            in_array(
-                $action,
-                ["add", "increase", "decrease", "remove"],
-                true
-            )
-        ) {
+        elseif (in_array($action, ["add", "increase", "decrease", "remove"], true)) {
 
             $branchMenuId = filter_var(
                 $_POST["branch_menu_id"] ?? null,
@@ -298,17 +241,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 throw new Exception("Invalid menu item.");
             }
 
-            // ADD TO CART
-
             if ($action === "add") {
 
                 $stmt = $conn->prepare("
                     SELECT bm.id
                     FROM branch_menus bm
-                    INNER JOIN menus m
-                        ON m.id = bm.menu_id
-                    INNER JOIN menu_categories mc
-                        ON mc.id = m.category_id
+                    INNER JOIN menus m ON m.id = bm.menu_id
+                    INNER JOIN menu_categories mc ON mc.id = m.category_id
                     WHERE bm.id = ?
                       AND bm.branch_id = ?
                       AND bm.menu_type = 'GLOBAL'
@@ -320,14 +259,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $stmt->bind_param("ii", $branchMenuId, $branchId);
                 $stmt->execute();
-
                 $availableMenu = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
                 if (!$availableMenu) {
-                    throw new Exception(
-                        "This menu is currently unavailable."
-                    );
+                    throw new Exception("This menu is currently unavailable.");
                 }
 
                 $stmt = $conn->prepare("
@@ -354,11 +290,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $stmt->execute();
                 $stmt->close();
 
-                $_SESSION["menu_message"] =
-                    "Menu added to cart successfully.";
+                $_SESSION["menu_message"] = "Menu added to cart successfully.";
             }
-
-            // INCREASE QUANTITY
 
             elseif ($action === "increase") {
 
@@ -383,8 +316,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $stmt->close();
             }
 
-            // DECREASE QUANTITY
-
             elseif ($action === "decrease") {
 
                 $stmt = $conn->prepare("
@@ -408,8 +339,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $stmt->execute();
                 $stmt->close();
 
-                // Delete item if quantity is 1.
-
                 $stmt = $conn->prepare("
                     DELETE FROM customer_cart_items
                     WHERE branch_id = ?
@@ -430,8 +359,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $stmt->execute();
                 $stmt->close();
             }
-
-            // REMOVE ITEM
 
             elseif ($action === "remove") {
 
@@ -484,14 +411,8 @@ $stmt = $conn->prepare("
     LIMIT 1
 ");
 
-$stmt->bind_param(
-    "ii",
-    $branchId,
-    $tableSessionId
-);
-
+$stmt->bind_param("ii", $branchId, $tableSessionId);
 $stmt->execute();
-
 $finishedTask = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
@@ -532,7 +453,6 @@ $sql = "
         m.image,
         m.category_id,
         mc.category_name,
-
         (
             SELECT mi.image_path
             FROM menu_images mi
@@ -540,28 +460,20 @@ $sql = "
             ORDER BY mi.id ASC
             LIMIT 1
         ) AS extra_image
-
     FROM branch_menus bm
-
-    INNER JOIN menus m
-        ON m.id = bm.menu_id
-
-    INNER JOIN menu_categories mc
-        ON mc.id = m.category_id
-
+    INNER JOIN menus m ON m.id = bm.menu_id
+    INNER JOIN menu_categories mc ON mc.id = m.category_id
     WHERE bm.branch_id = ?
       AND bm.menu_type = 'GLOBAL'
       AND bm.is_available = 1
       AND m.status = 1
       AND mc.status = 1
-
     ORDER BY mc.id ASC, m.id ASC
 ";
 
 $stmt = $conn->prepare($sql);
 $stmt->bind_param("i", $branchId);
 $stmt->execute();
-
 $menuResult = $stmt->get_result();
 
 $menus = [];
@@ -570,8 +482,7 @@ while ($row = $menuResult->fetch_assoc()) {
 
     $row["display_name"] = $row["menu_name"];
 
-    $row["display_image"] =
-        !empty($row["extra_image"])
+    $row["display_image"] = !empty($row["extra_image"])
         ? $row["extra_image"]
         : $row["image"];
 
@@ -598,7 +509,6 @@ $stmt = $conn->prepare("
         m.category_id,
         mc.category_name,
         cci.quantity,
-
         (
             SELECT mi.image_path
             FROM menu_images mi
@@ -606,18 +516,10 @@ $stmt = $conn->prepare("
             ORDER BY mi.id ASC
             LIMIT 1
         ) AS extra_image
-
     FROM customer_cart_items cci
-
-    INNER JOIN branch_menus bm
-        ON bm.id = cci.branch_menu_id
-
-    INNER JOIN menus m
-        ON m.id = bm.menu_id
-
-    INNER JOIN menu_categories mc
-        ON mc.id = m.category_id
-
+    INNER JOIN branch_menus bm ON bm.id = cci.branch_menu_id
+    INNER JOIN menus m ON m.id = bm.menu_id
+    INNER JOIN menu_categories mc ON mc.id = m.category_id
     WHERE cci.branch_id = ?
       AND cci.table_session_id = ?
       AND cci.customer_session_id = ?
@@ -625,31 +527,22 @@ $stmt = $conn->prepare("
       AND bm.is_available = 1
       AND m.status = 1
       AND mc.status = 1
-
     ORDER BY mc.id ASC, m.id ASC
 ");
 
-$stmt->bind_param(
-    "iii",
-    $branchId,
-    $tableSessionId,
-    $customerSessionId
-);
-
+$stmt->bind_param("iii", $branchId, $tableSessionId, $customerSessionId);
 $stmt->execute();
-
 $cartResult = $stmt->get_result();
 
 while ($row = $cartResult->fetch_assoc()) {
 
-    $quantity = (int) $row["quantity"];
-    $price = (float) $row["price"];
+    $quantity = (int)$row["quantity"];
+    $price = (float)$row["price"];
     $subtotal = $price * $quantity;
 
     $row["display_name"] = $row["menu_name"];
 
-    $row["display_image"] =
-        !empty($row["extra_image"])
+    $row["display_image"] = !empty($row["extra_image"])
         ? $row["extra_image"]
         : $row["image"];
 
@@ -671,19 +564,12 @@ $stmt->close();
 $groupedMenus = [];
 
 foreach ($menus as $menu) {
-
-    $categoryId = (int) $menu["category_id"];
-
+    $categoryId = (int)$menu["category_id"];
     $groupedMenus[$categoryId][] = $menu;
 }
 
-function h($value)
-{
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        "UTF-8"
-    );
+function h($value) {
+    return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
 }
 
 ?>
@@ -696,220 +582,528 @@ function h($value)
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>Restaurant Menu</title>
+<title>Our Menu | Restaurant</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
 
 <style>
+
+:root {
+    --cream: #f8f5ef;
+    --white: #ffffff;
+    --dark: #29251f;
+    --brown: #49372a;
+    --gold: #c49a54;
+    --gold-light: #f2e8d6;
+    --muted: #91877c;
+    --border: #eee7dc;
+    --green: #32734b;
+}
 
 * {
     box-sizing: border-box;
 }
 
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 110px;
+}
+
 body {
     margin: 0;
-    background: #f5f6fa;
-    font-family: Arial, sans-serif;
-    color: #222;
+    background: var(--cream);
+    color: var(--dark);
+    font-family: 'DM Sans', Arial, sans-serif;
 }
 
-.header {
-    background: #172554;
+button, input {
+    font-family: inherit;
+}
+
+a {
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* HERO HEADER */
+
+.hero {
+    position: relative;
+    overflow: hidden;
     color: white;
-    padding: 22px 16px;
+    background:
+        radial-gradient(circle at 85% 20%, rgba(196,154,84,.30), transparent 30%),
+        linear-gradient(120deg, #28231d, #59412e);
+    padding: 34px 20px 42px;
 }
 
-.header-content {
-    max-width: 1100px;
+.hero-inner {
+    max-width: 1180px;
     margin: auto;
+    position: relative;
+    z-index: 1;
 }
 
-.header h1 {
-    margin: 0 0 10px;
+.hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
 }
 
-.header p {
-    margin: 5px 0;
-    color: #dbeafe;
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
 }
 
-.header-links {
+.brand-icon {
+    width: 47px;
+    height: 47px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid rgba(255,255,255,.35);
+    border-radius: 50%;
+    color: #e6c78e;
+    font-size: 24px;
+}
+
+.brand-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 20px;
+    letter-spacing: 1px;
+}
+
+.brand-small {
+    color: #d8c9b4;
+    font-size: 10px;
+    letter-spacing: 3px;
+    margin-top: 3px;
+}
+
+.table-pill {
+    padding: 10px 15px;
+    border: 1px solid rgba(255,255,255,.25);
+    border-radius: 30px;
+    color: #f5e8d2;
+    background: rgba(255,255,255,.08);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.hero-main {
+    padding-top: 37px;
+    max-width: 650px;
+}
+
+.eyebrow {
+    color: #dfbd80;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+}
+
+.hero h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(34px, 5vw, 53px);
+    line-height: 1.12;
+    margin: 12px 0;
+    font-weight: 700;
+}
+
+.hero h1 span {
+    color: #e2bd7d;
+}
+
+.hero-description {
+    color: #e0d7ca;
+    font-size: 14px;
+    line-height: 1.8;
+    margin: 0;
+}
+
+.hero-actions {
     display: flex;
     gap: 10px;
+    margin-top: 24px;
     flex-wrap: wrap;
-    margin-top: 18px;
 }
 
-.header-link {
-    display: inline-block;
-    padding: 10px 16px;
-    background: #ffffff;
-    color: #172554;
+.hero-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
     text-decoration: none;
-    border-radius: 8px;
-    font-weight: bold;
-    font-size: 14px;
+    background: #f3e5cb;
+    color: #49372a;
+    border-radius: 30px;
+    padding: 11px 17px;
+    font-size: 12px;
+    font-weight: 800;
+    transition: .2s;
 }
 
-.header-link:hover {
-    background: #dbeafe;
+.hero-link:hover {
+    background: white;
+    transform: translateY(-2px);
 }
+
+/* MAIN CONTAINER */
 
 .container {
-    max-width: 1100px;
-    margin: 25px auto;
-    padding: 0 15px 200px;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 28px 20px 250px;
+}
+
+/* ALERT */
+
+.alert {
+    padding: 14px 17px;
+    border-radius: 12px;
+    margin-bottom: 18px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.6;
 }
 
 .message {
-    padding: 12px;
-    margin-bottom: 15px;
-    border-radius: 8px;
-    background: #dcfce7;
-    color: #166534;
+    background: #e8f4e9;
+    color: #27623b;
+    border: 1px solid #cde5d1;
 }
 
 .error {
-    padding: 12px;
-    margin-bottom: 15px;
-    border-radius: 8px;
-    background: #fee2e2;
-    color: #991b1b;
+    background: #fff0ed;
+    color: #a33d2e;
+    border: 1px solid #f0d1ca;
 }
+
+/* CATEGORY NAVIGATION */
+
+.category-navigation {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    overflow-x: auto;
+    padding: 5px 1px 16px;
+    margin-bottom: 22px;
+    scrollbar-width: none;
+}
+
+.category-navigation::-webkit-scrollbar {
+    display: none;
+}
+
+.category-chip {
+    flex: 0 0 auto;
+    text-decoration: none;
+    color: #6c6258;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 30px;
+    padding: 11px 18px;
+    font-size: 12px;
+    font-weight: 700;
+    transition: .2s;
+}
+
+.category-chip:hover,
+.category-chip.active {
+    color: white;
+    background: var(--brown);
+    border-color: var(--brown);
+}
+
+/* TABLE FINISHED */
 
 .finished-box {
     background: white;
-    border-radius: 12px;
-    padding: 18px;
-    margin-bottom: 25px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    border: 1px solid var(--border);
+    border-radius: 17px;
+    padding: 21px;
+    margin-bottom: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    box-shadow: 0 5px 20px rgba(60,43,25,.035);
+}
+
+.finished-content {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.finished-icon {
+    width: 47px;
+    height: 47px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14px;
+    background: #f5eee3;
+    color: #8c6331;
+    font-size: 22px;
 }
 
 .finished-box h3 {
-    color: #172554;
-    margin-bottom: 8px;
+    margin: 0 0 5px;
+    font-family: 'Playfair Display', serif;
+    font-size: 18px;
 }
 
 .finished-box p {
-    color: #666;
+    color: var(--muted);
+    font-size: 12px;
     line-height: 1.6;
-    margin: 8px 0;
+    margin: 0;
 }
 
 .finished-btn {
-    width: 100%;
-    max-width: 320px;
-    background: #dc3545;
+    flex-shrink: 0;
+    border: none;
+    border-radius: 9px;
+    padding: 12px 17px;
+    background: #8f4c3e;
     color: white;
-    font-weight: bold;
-    padding: 13px 18px;
-    margin-top: 10px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: .2s;
 }
 
 .finished-btn:hover {
-    background: #b91c1c;
+    background: #71382e;
 }
 
 .finished-btn:disabled {
-    background: #9ca3af;
+    background: #aaa39a;
     cursor: not-allowed;
 }
 
 .finished-pending {
-    color: #b45309 !important;
-    font-weight: bold;
+    color: #a66a18 !important;
+    font-weight: 800;
 }
 
 .finished-waiting {
-    color: #1d4ed8 !important;
-    font-weight: bold;
+    color: #3567a4 !important;
+    font-weight: 800;
 }
 
 .finished-completed {
-    color: #15803d !important;
-    font-weight: bold;
+    color: #32734b !important;
+    font-weight: 800;
 }
+
+/* SECTION TITLE */
+
+.section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 15px;
+    margin: 30px 0 18px;
+}
+
+.section-heading h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 27px;
+    margin: 0 0 5px;
+}
+
+.section-heading p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.section-count {
+    color: #8d7657;
+    background: var(--gold-light);
+    border-radius: 20px;
+    padding: 7px 12px;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+/* MENU CATEGORY */
 
 .category {
-    margin-bottom: 35px;
+    margin-bottom: 38px;
+    scroll-margin-top: 105px;
 }
 
-.category h2 {
-    border-bottom: 2px solid #e5e7eb;
-    padding-bottom: 12px;
-    color: #172554;
+.category-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
 }
+
+.category-title h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 23px;
+    margin: 0;
+}
+
+.category-line {
+    height: 1px;
+    background: var(--border);
+    flex: 1;
+}
+
+/* MENU GRID */
 
 .menu-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 18px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 19px;
 }
 
 .menu-card {
     background: white;
-    border-radius: 12px;
     overflow: hidden;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.07);
+    border-radius: 15px;
+    border: 1px solid #eee9e1;
+    box-shadow: 0 5px 18px rgba(53,39,24,.045);
+    transition: transform .22s, box-shadow .22s;
+}
+
+.menu-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 25px rgba(53,39,24,.10);
+}
+
+.menu-image-wrap {
+    position: relative;
+    height: 180px;
+    overflow: hidden;
+    background: #eee8de;
 }
 
 .menu-card img {
+    display: block;
     width: 100%;
-    height: 165px;
+    height: 100%;
     object-fit: cover;
-    background: #e5e7eb;
+    transition: transform .35s;
+}
+
+.menu-card:hover img {
+    transform: scale(1.05);
+}
+
+.image-label {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    background: rgba(255,255,255,.92);
+    color: #715535;
+    border-radius: 20px;
+    padding: 6px 10px;
+    font-size: 10px;
+    font-weight: 800;
 }
 
 .menu-info {
-    padding: 15px;
+    padding: 16px;
 }
 
 .menu-info h3 {
-    margin: 0 0 8px;
+    font-family: 'Playfair Display', serif;
+    font-size: 17px;
+    margin: 0 0 7px;
+    line-height: 1.35;
 }
 
 .description {
-    color: #666;
-    font-size: 14px;
-    min-height: 38px;
+    color: #958a7d;
+    font-size: 11px;
+    line-height: 1.6;
+    margin: 0;
+    min-height: 36px;
+}
+
+.menu-bottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 15px;
 }
 
 .price {
-    color: #15803d;
-    font-weight: bold;
-    font-size: 19px;
-    margin: 12px 0;
+    color: #946d35;
+    font-size: 16px;
+    font-weight: 800;
+    white-space: nowrap;
 }
 
-button {
-    cursor: pointer;
-    border: none;
-    border-radius: 7px;
-    padding: 10px 14px;
-    font-size: 14px;
+.price small {
+    font-size: 10px;
+    font-weight: 600;
 }
 
 .add-btn {
-    width: 100%;
-    background: #172554;
+    background: var(--brown);
     color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: .2s;
+    white-space: nowrap;
 }
 
 .add-btn:hover {
-    background: #1e40af;
+    background: #8a6339;
 }
+
+/* EMPTY STATE */
+
+.empty {
+    text-align: center;
+    color: #938779;
+    background: white;
+    border: 1px dashed #d8cabb;
+    border-radius: 14px;
+    padding: 35px 20px;
+    line-height: 1.7;
+    font-size: 13px;
+}
+
+.empty-icon {
+    font-size: 35px;
+    margin-bottom: 10px;
+}
+
+/* CART BAR */
 
 .cart-panel {
     position: fixed;
     bottom: 0;
     left: 0;
     right: 0;
-    background: white;
-    padding: 14px 18px;
-    box-shadow: 0 -3px 15px rgba(0,0,0,0.12);
-    z-index: 10;
+    z-index: 100;
+    background: rgba(255,255,255,.97);
+    backdrop-filter: blur(15px);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -8px 30px rgba(45,34,23,.09);
+    padding: 13px 20px 16px;
 }
 
 .cart-content {
-    max-width: 1100px;
+    max-width: 1180px;
     margin: auto;
 }
 
@@ -918,101 +1112,298 @@ button {
     justify-content: space-between;
     align-items: center;
     gap: 15px;
-    flex-wrap: wrap;
+}
+
+.cart-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.cart-icon {
+    width: 44px;
+    height: 44px;
+    background: var(--gold-light);
+    color: #76562d;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    position: relative;
+}
+
+.cart-badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 19px;
+    height: 19px;
+    border-radius: 20px;
+    background: #a65e3d;
+    color: white;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+}
+
+.cart-title {
+    font-size: 13px;
+    font-weight: 800;
+}
+
+.cart-subtitle {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 3px;
 }
 
 .cart-total {
-    font-size: 19px;
-    font-weight: bold;
-    color: #15803d;
+    font-size: 16px;
+    font-weight: 800;
+    color: #8d6633;
+    text-align: right;
+}
+
+.cart-total small {
+    display: block;
+    color: var(--muted);
+    font-size: 9px;
+    font-weight: 500;
+    margin-top: 3px;
+}
+
+.checkout-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--brown);
+    color: white;
+    text-decoration: none;
+    padding: 14px 22px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 800;
+    transition: .2s;
+    white-space: nowrap;
+}
+
+.checkout-btn:hover {
+    background: #805d36;
 }
 
 .cart-list {
     margin-top: 12px;
-    max-height: 220px;
+    max-height: 145px;
     overflow-y: auto;
+    border-top: 1px solid var(--border);
 }
 
 .cart-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
-    padding: 9px 0;
-    border-top: 1px solid #eee;
-    flex-wrap: wrap;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid #f2eee8;
+}
+
+.cart-item-name {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.cart-item-price {
+    color: var(--muted);
+    font-size: 10px;
+    margin-top: 4px;
 }
 
 .quantity-controls {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
+}
+
+.quantity-controls form {
+    margin: 0;
 }
 
 .quantity-controls button {
-    background: #e5e7eb;
-    min-width: 32px;
+    min-width: 29px;
+    height: 29px;
+    border: 1px solid #e9e1d5;
+    border-radius: 7px;
+    background: #f7f3ec;
+    color: #574431;
+    cursor: pointer;
+    font-weight: 800;
 }
 
-.remove-btn {
-    color: #b91c1c;
-    background: #fee2e2;
+.quantity-controls button:hover {
+    background: #e9ddca;
 }
 
-.checkout-btn {
-    display: inline-block;
-    background: #15803d;
-    color: white;
-    text-decoration: none;
-    padding: 12px 22px;
-    border-radius: 8px;
-    font-weight: bold;
+.quantity-number {
+    font-size: 12px;
+    font-weight: 800;
+    min-width: 15px;
     text-align: center;
 }
 
-.checkout-btn:hover {
-    background: #166534;
+.quantity-controls .remove-btn {
+    background: #fff0ed;
+    color: #a33d2e;
+    border-color: #f1d5cf;
+    padding: 0 8px;
+    font-size: 10px;
 }
 
-.empty {
-    color: #777;
-    padding: 20px 0;
+/* RESPONSIVE */
+
+@media(max-width: 950px) {
+    .menu-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
-@media(max-width: 500px) {
+@media(max-width: 650px) {
+
+    .hero {
+        padding: 23px 16px 32px;
+    }
+
+    .brand-name {
+        font-size: 17px;
+    }
+
+    .brand-icon {
+        width: 40px;
+        height: 40px;
+        font-size: 20px;
+    }
+
+    .table-pill {
+        font-size: 11px;
+        padding: 9px 12px;
+    }
+
+    .hero-main {
+        padding-top: 29px;
+    }
+
+    .hero h1 {
+        font-size: 36px;
+    }
+
+    .container {
+        padding: 19px 13px 250px;
+    }
 
     .menu-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
+        gap: 11px;
     }
 
-    .menu-card img {
-        height: 125px;
+    .menu-image-wrap {
+        height: 130px;
     }
 
     .menu-info {
-        padding: 10px;
+        padding: 11px;
     }
 
     .menu-info h3 {
-        font-size: 15px;
+        font-size: 14px;
     }
 
     .description {
-        font-size: 12px;
+        font-size: 10px;
+        min-height: 34px;
+    }
+
+    .menu-bottom {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .add-btn {
+        width: 100%;
     }
 
     .price {
-        font-size: 16px;
+        font-size: 14px;
     }
 
-    .checkout-btn {
-        padding: 11px 14px;
-        font-size: 13px;
+    .finished-box {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 16px;
     }
 
     .finished-btn {
-        max-width: 100%;
+        width: 100%;
+    }
+
+    .section-heading h2 {
+        font-size: 23px;
+    }
+
+    .category-title h2 {
+        font-size: 20px;
+    }
+
+    .cart-panel {
+        padding: 11px 12px 13px;
+    }
+
+    .cart-summary {
+        gap: 8px;
+    }
+
+    .cart-left {
+        gap: 8px;
+    }
+
+    .cart-icon {
+        width: 38px;
+        height: 38px;
+        font-size: 18px;
+    }
+
+    .cart-title {
+        font-size: 11px;
+    }
+
+    .cart-subtitle {
+        font-size: 9px;
+    }
+
+    .cart-total {
+        font-size: 12px;
+    }
+
+    .checkout-btn {
+        padding: 12px 13px;
+        font-size: 10px;
+    }
+}
+
+@media(max-width: 370px) {
+
+    .menu-image-wrap {
+        height: 110px;
+    }
+
+    .hero h1 {
+        font-size: 31px;
+    }
+
+    .cart-total {
+        display: none;
     }
 }
 
@@ -1022,27 +1413,52 @@ button {
 
 <body>
 
-<header class="header">
+<!-- HERO HEADER -->
 
-    <div class="header-content">
+<header class="hero">
 
-        <h1>Restaurant Menu</h1>
+    <div class="hero-inner">
 
-        <p>
-            Table:
-            <?= h($table["table_number"]) ?>
-        </p>
+        <div class="hero-top">
 
-        <p>
-            Customer Number:
-            <?= h($_SESSION["customer_number"] ?? $customerSessionId) ?>
-        </p>
+            <div class="brand">
 
-        <div class="header-links">
+                <div class="brand-icon">✦</div>
 
-            <a href="order_history.php" class="header-link">
-                📋 My Order History
-            </a>
+                <div>
+                    <div class="brand-name">RESTAURANT</div>
+                    <div class="brand-small">FOOD & HOSPITALITY</div>
+                </div>
+
+            </div>
+
+            <div class="table-pill">
+                TABLE <?= h($table["table_number"]) ?>
+            </div>
+
+        </div>
+
+        <div class="hero-main">
+
+            <div class="eyebrow">WELCOME TO OUR RESTAURANT</div>
+
+            <h1>
+                Good Food.<br>
+                <span>Good Moments.</span>
+            </h1>
+
+            <p class="hero-description">
+                Discover our delicious menu, choose your favorites
+                and enjoy a wonderful dining experience.
+            </p>
+
+            <div class="hero-actions">
+
+                <a href="order_history.php" class="hero-link">
+                    📋 My Order History
+                </a>
+
+            </div>
 
         </div>
 
@@ -1052,97 +1468,189 @@ button {
 
 <main class="container">
 
+    <!-- FLASH MESSAGES -->
+
     <?php if ($message): ?>
-        <div class="message"><?= h($message) ?></div>
+        <div class="alert message">
+            ✓ <?= h($message) ?>
+        </div>
     <?php endif; ?>
 
     <?php if ($error): ?>
-        <div class="error"><?= h($error) ?></div>
+        <div class="alert error">
+            ⚠ <?= h($error) ?>
+        </div>
+    <?php endif; ?>
+
+    <!-- CATEGORY NAVIGATION -->
+
+    <?php if (!empty($categories)): ?>
+
+        <nav class="category-navigation">
+
+            <a href="#menu-start" class="category-chip active">
+                All Menu
+            </a>
+
+            <?php foreach ($categories as $category): ?>
+
+                <?php
+                $categoryId = (int)$category["id"];
+
+                if (empty($groupedMenus[$categoryId])) {
+                    continue;
+                }
+                ?>
+
+                <a
+                    href="#category-<?= $categoryId ?>"
+                    class="category-chip"
+                >
+                    <?= h($category["category_name"]) ?>
+                </a>
+
+            <?php endforeach; ?>
+
+        </nav>
+
     <?php endif; ?>
 
     <!-- TABLE FINISHED REQUEST -->
 
     <section class="finished-box">
 
-        <h3>Finished Dining?</h3>
+        <div class="finished-content">
 
-        <?php if ($tableFinishedStatus === null): ?>
+            <div class="finished-icon">✓</div>
 
-            <p>
-                If you have finished dining, press the button below.
-                The waiter assigned to your table will be notified.
-            </p>
+            <div>
 
-            <form method="POST"
-                  onsubmit="return confirm('Are you sure you have finished dining?');">
+                <h3>Finished Dining?</h3>
 
-                <input
-                    type="hidden"
-                    name="csrf_token"
-                    value="<?= h($csrfToken) ?>"
-                >
+                <?php if ($tableFinishedStatus === null): ?>
 
-                <input
-                    type="hidden"
-                    name="action"
-                    value="table_finished"
-                >
+                    <p>
+                        Finished your meal? Let our waiter know when
+                        your table is ready for cleaning.
+                    </p>
 
-                <button
-                    type="submit"
-                    class="finished-btn"
-                >
-                    ✓ Table Finished
+                <?php elseif ($tableFinishedStatus === "PENDING"): ?>
+
+                    <p class="finished-pending">
+                        ✓ Your request has been sent to the waiter.
+                        Please wait for the staff.
+                    </p>
+
+                <?php elseif ($tableFinishedStatus === "WAITING_COUNTER"): ?>
+
+                    <p class="finished-waiting">
+                        ✓ The waiter has checked your table.
+                        Counter has been notified.
+                    </p>
+
+                <?php elseif ($tableFinishedStatus === "COMPLETED"): ?>
+
+                    <p class="finished-completed">
+                        ✓ Your table session has been completed.
+                    </p>
+
+                <?php else: ?>
+
+                    <p>
+                        Please contact the restaurant staff if you need assistance.
+                    </p>
+
+                <?php endif; ?>
+
+            </div>
+
+        </div>
+
+        <div>
+
+            <?php if ($tableFinishedStatus === null): ?>
+
+                <form method="POST"
+                      onsubmit="return confirm('Are you sure you have finished dining?');">
+
+                    <input
+                        type="hidden"
+                        name="csrf_token"
+                        value="<?= h($csrfToken) ?>"
+                    >
+
+                    <input
+                        type="hidden"
+                        name="action"
+                        value="table_finished"
+                    >
+
+                    <button type="submit" class="finished-btn">
+                        ✓ Table Finished
+                    </button>
+
+                </form>
+
+            <?php elseif ($tableFinishedStatus === "PENDING"): ?>
+
+                <button class="finished-btn" disabled>
+                    Request Sent
                 </button>
 
-            </form>
+            <?php elseif ($tableFinishedStatus === "WAITING_COUNTER"): ?>
 
-        <?php elseif ($tableFinishedStatus === "PENDING"): ?>
+                <button class="finished-btn" disabled>
+                    Waiting for Counter
+                </button>
 
-            <p class="finished-pending">
-                ✓ Your request has been sent to the waiter.
-            </p>
+            <?php elseif ($tableFinishedStatus === "COMPLETED"): ?>
 
-            <p>
-                Please wait. The waiter will come and check your table.
-            </p>
+                <button class="finished-btn" disabled>
+                    Session Completed
+                </button>
 
-            <button class="finished-btn" disabled>
-                Request Already Sent
-            </button>
+            <?php else: ?>
 
-        <?php elseif ($tableFinishedStatus === "WAITING_COUNTER"): ?>
+                <button class="finished-btn" disabled>
+                    Request Pending
+                </button>
 
-            <p class="finished-waiting">
-                ✓ The waiter has checked your table.
-            </p>
+            <?php endif; ?>
 
-            <p>
-                The counter has been notified. Please wait for the staff.
-            </p>
-
-            <button class="finished-btn" disabled>
-                Waiting for Counter
-            </button>
-
-        <?php elseif ($tableFinishedStatus === "COMPLETED"): ?>
-
-            <p class="finished-completed">
-                ✓ Your table session has been completed.
-            </p>
-
-            <button class="finished-btn" disabled>
-                Table Session Completed
-            </button>
-
-        <?php endif; ?>
+        </div>
 
     </section>
+
+    <!-- MENU TITLE -->
+
+    <div class="section-heading" id="menu-start">
+
+        <div>
+            <h2>Explore Our Menu</h2>
+            <p>Freshly prepared, just for you.</p>
+        </div>
+
+        <div class="section-count">
+            <?= count($menus) ?> ITEMS
+        </div>
+
+    </div>
+
+    <!-- MENU LIST -->
 
     <?php if (empty($menus)): ?>
 
         <div class="empty">
-            No available menu items at the moment.
+
+            <div class="empty-icon">🍽️</div>
+
+            <strong>No Menu Available</strong>
+
+            <div>
+                There are currently no available menu items.
+                Please check again later.
+            </div>
+
         </div>
 
     <?php else: ?>
@@ -1150,16 +1658,27 @@ button {
         <?php foreach ($categories as $category): ?>
 
             <?php
-            $categoryId = (int) $category["id"];
+            $categoryId = (int)$category["id"];
 
             if (empty($groupedMenus[$categoryId])) {
                 continue;
             }
             ?>
 
-            <section class="category">
+            <section
+                class="category"
+                id="category-<?= $categoryId ?>"
+            >
 
-                <h2><?= h($category["category_name"]) ?></h2>
+                <div class="category-title">
+
+                    <h2>
+                        <?= h($category["category_name"]) ?>
+                    </h2>
+
+                    <div class="category-line"></div>
+
+                </div>
 
                 <div class="menu-grid">
 
@@ -1175,49 +1694,65 @@ button {
 
                         <article class="menu-card">
 
-                            <img
-                                src="<?= h($imagePath) ?>"
-                                alt="<?= h($menu["display_name"]) ?>"
-                                onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22200%22%3E%3Crect width=%22100%25%22 height=%22100%25%22 fill=%22%23e5e7eb%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 fill=%22%23666%22 font-size=%2220%22%3ENo Image%3C/text%3E%3C/svg%3E';"
-                            >
+                            <div class="menu-image-wrap">
+
+                                <img
+                                    src="<?= h($imagePath) ?>"
+                                    alt="<?= h($menu["display_name"]) ?>"
+                                    loading="lazy"
+                                    onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22200%22%3E%3Crect width=%22100%25%22 height=%22100%25%22 fill=%22%23eee8de%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 fill=%22%23776550%22 font-size=%2220%22%3ENo Image%3C/text%3E%3C/svg%3E';"
+                                >
+
+                                <span class="image-label">
+                                    FRESH & DELICIOUS
+                                </span>
+
+                            </div>
 
                             <div class="menu-info">
 
-                                <h3><?= h($menu["display_name"]) ?></h3>
+                                <h3>
+                                    <?= h($menu["display_name"]) ?>
+                                </h3>
 
                                 <p class="description">
                                     <?= h($menu["description"] ?? "") ?>
                                 </p>
 
-                                <div class="price">
-                                    <?= number_format((float) $menu["price"], 0) ?> MMK
+                                <div class="menu-bottom">
+
+                                    <div class="price">
+                                        <?= number_format((float)$menu["price"], 0) ?>
+                                        <small>MMK</small>
+                                    </div>
+
+                                    <form method="POST">
+
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?= h($csrfToken) ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="action"
+                                            value="add"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="branch_menu_id"
+                                            value="<?= (int)$menu["branch_menu_id"] ?>"
+                                        >
+
+                                        <button type="submit" class="add-btn">
+                                            + Add
+                                        </button>
+
+                                    </form>
+
                                 </div>
-
-                                <form method="POST">
-
-                                    <input
-                                        type="hidden"
-                                        name="csrf_token"
-                                        value="<?= h($csrfToken) ?>"
-                                    >
-
-                                    <input
-                                        type="hidden"
-                                        name="action"
-                                        value="add"
-                                    >
-
-                                    <input
-                                        type="hidden"
-                                        name="branch_menu_id"
-                                        value="<?= (int) $menu["branch_menu_id"] ?>"
-                                    >
-
-                                    <button class="add-btn" type="submit">
-                                        + Add to Cart
-                                    </button>
-
-                                </form>
 
                             </div>
 
@@ -1235,7 +1770,7 @@ button {
 
 </main>
 
-<!-- CART PANEL -->
+<!-- STICKY CART -->
 
 <div class="cart-panel">
 
@@ -1243,20 +1778,54 @@ button {
 
         <div class="cart-summary">
 
-            <div>
-                <strong>My Cart</strong>
-                <div><?= $totalItems ?> Items</div>
+            <div class="cart-left">
+
+                <div class="cart-icon">
+
+                    🛒
+
+                    <?php if ($totalItems > 0): ?>
+                        <span class="cart-badge">
+                            <?= $totalItems ?>
+                        </span>
+                    <?php endif; ?>
+
+                </div>
+
+                <div>
+
+                    <div class="cart-title">
+                        MY CART · <?= $totalItems ?> ITEMS
+                    </div>
+
+                    <div class="cart-subtitle">
+                        Your selected favorites
+                    </div>
+
+                </div>
+
             </div>
 
             <div class="cart-total">
+
                 <?= number_format($grandTotal, 0) ?> MMK
+
+                <small>GRAND TOTAL</small>
+
             </div>
 
             <?php if (!empty($cartItems) && $grandTotal > 0): ?>
 
                 <a href="checkout.php" class="checkout-btn">
-                    Proceed to Checkout →
+                    Checkout →
                 </a>
+
+            <?php else: ?>
+
+                <span class="checkout-btn"
+                      style="opacity:.45;cursor:not-allowed;">
+                    Checkout →
+                </span>
 
             <?php endif; ?>
 
@@ -1266,8 +1835,8 @@ button {
 
             <?php if (empty($cartItems)): ?>
 
-                <div class="empty">
-                    Your cart is empty.
+                <div class="empty" style="padding:12px;">
+                    Your cart is empty. Add something delicious!
                 </div>
 
             <?php else: ?>
@@ -1278,13 +1847,17 @@ button {
 
                         <div>
 
-                            <strong><?= h($item["display_name"]) ?></strong>
+                            <div class="cart-item-name">
+                                <?= h($item["display_name"]) ?>
+                            </div>
 
-                            <div>
-                                <?= number_format((float) $item["price"], 0) ?>
-                                × <?= (int) $item["quantity"] ?>
-                                =
-                                <?= number_format($item["subtotal"], 0) ?> MMK
+                            <div class="cart-item-price">
+
+                                <?= number_format((float)$item["price"], 0) ?>
+                                × <?= (int)$item["quantity"] ?>
+
+                                = <?= number_format($item["subtotal"], 0) ?> MMK
+
                             </div>
 
                         </div>
@@ -1308,14 +1881,16 @@ button {
                                 <input
                                     type="hidden"
                                     name="branch_menu_id"
-                                    value="<?= (int) $item["branch_menu_id"] ?>"
+                                    value="<?= (int)$item["branch_menu_id"] ?>"
                                 >
 
                                 <button type="submit">−</button>
 
                             </form>
 
-                            <strong><?= (int) $item["quantity"] ?></strong>
+                            <span class="quantity-number">
+                                <?= (int)$item["quantity"] ?>
+                            </span>
 
                             <form method="POST">
 
@@ -1334,7 +1909,7 @@ button {
                                 <input
                                     type="hidden"
                                     name="branch_menu_id"
-                                    value="<?= (int) $item["branch_menu_id"] ?>"
+                                    value="<?= (int)$item["branch_menu_id"] ?>"
                                 >
 
                                 <button type="submit">+</button>
@@ -1358,10 +1933,10 @@ button {
                                 <input
                                     type="hidden"
                                     name="branch_menu_id"
-                                    value="<?= (int) $item["branch_menu_id"] ?>"
+                                    value="<?= (int)$item["branch_menu_id"] ?>"
                                 >
 
-                                <button class="remove-btn" type="submit">
+                                <button type="submit" class="remove-btn">
                                     Remove
                                 </button>
 
