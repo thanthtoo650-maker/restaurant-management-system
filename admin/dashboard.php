@@ -481,7 +481,7 @@ body {
             Category Management
         </a>
 
-        <a href="#table-management" class="nav-link">
+        <a href="table/index.php" class="nav-link">
             <span class="nav-icon">▤</span>
             Table & QR Management
         </a>
