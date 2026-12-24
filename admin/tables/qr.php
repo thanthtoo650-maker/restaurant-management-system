@@ -1,4 +1,3 @@
-
 <?php
 ob_start();
 session_start();
@@ -24,7 +23,8 @@ if (!in_array($_SESSION["role"], ["ADMIN", "SUPER_ADMIN"], true)) {
 $branchId = 1;
 
 // Fixed Computer LAN IP
-$customerBaseUrl = "http://192.168.99.59/restaurant_management";
+// $customerBaseUrl = "http://192.168.99.59/restaurant_management";
+$customerBaseUrl = "https://restaurant-management-system-production-69ce4383.up.railway.app/";
 
 // Get Table ID
 $tableId = filter_input(INPUT_GET, "id", FILTER_VALIDATE_INT);
