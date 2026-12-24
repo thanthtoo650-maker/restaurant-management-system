@@ -5,6 +5,39 @@ require_once "../config/database.php";
 $branchId = 1;
 
 // =====================================
+// IMAGE PATH HELPER
+// =====================================
+
+function menuImageUrl($path) {
+    $path = trim((string)$path);
+
+    if ($path === "") {
+        return "../assets/images/no-image.png";
+    }
+
+    // External image URL
+    if (
+        preg_match('/^https?:\/\//i', $path) ||
+        strpos($path, 'data:image/') === 0
+    ) {
+        return $path;
+    }
+
+    // Root-relative URL
+    if (strpos($path, '/') === 0) {
+        return $path;
+    }
+
+    // Already relative to customer folder
+    if (strpos($path, '../') === 0) {
+        return $path;
+    }
+
+    // Database stores paths such as assets/menu_images/photo.jpg
+    return "../" . ltrim($path, "/");
+}
+
+// =====================================
 // 1. CUSTOMER SESSION VALIDATION
 // =====================================
 
@@ -601,9 +634,7 @@ function h($value) {
     --green: #32734b;
 }
 
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 html {
     scroll-behavior: smooth;
@@ -617,15 +648,8 @@ body {
     font-family: 'DM Sans', Arial, sans-serif;
 }
 
-button, input {
-    font-family: inherit;
-}
-
-a {
-    -webkit-tap-highlight-color: transparent;
-}
-
-/* HERO HEADER */
+button, input { font-family: inherit; }
+a { -webkit-tap-highlight-color: transparent; }
 
 .hero {
     position: relative;
@@ -713,9 +737,7 @@ a {
     font-weight: 700;
 }
 
-.hero h1 span {
-    color: #e2bd7d;
-}
+.hero h1 span { color: #e2bd7d; }
 
 .hero-description {
     color: #e0d7ca;
@@ -751,15 +773,11 @@ a {
     transform: translateY(-2px);
 }
 
-/* MAIN CONTAINER */
-
 .container {
     max-width: 1180px;
     margin: 0 auto;
     padding: 28px 20px 250px;
 }
-
-/* ALERT */
 
 .alert {
     padding: 14px 17px;
@@ -782,8 +800,6 @@ a {
     border: 1px solid #f0d1ca;
 }
 
-/* CATEGORY NAVIGATION */
-
 .category-navigation {
     display: flex;
     align-items: center;
@@ -794,9 +810,7 @@ a {
     scrollbar-width: none;
 }
 
-.category-navigation::-webkit-scrollbar {
-    display: none;
-}
+.category-navigation::-webkit-scrollbar { display: none; }
 
 .category-chip {
     flex: 0 0 auto;
@@ -817,8 +831,6 @@ a {
     background: var(--brown);
     border-color: var(--brown);
 }
-
-/* TABLE FINISHED */
 
 .finished-box {
     background: white;
@@ -878,10 +890,7 @@ a {
     transition: .2s;
 }
 
-.finished-btn:hover {
-    background: #71382e;
-}
-
+.finished-btn:hover { background: #71382e; }
 .finished-btn:disabled {
     background: #aaa39a;
     cursor: not-allowed;
@@ -901,8 +910,6 @@ a {
     color: #32734b !important;
     font-weight: 800;
 }
-
-/* SECTION TITLE */
 
 .section-heading {
     display: flex;
@@ -933,8 +940,6 @@ a {
     font-weight: 800;
 }
 
-/* MENU CATEGORY */
-
 .category {
     margin-bottom: 38px;
     scroll-margin-top: 105px;
@@ -958,8 +963,6 @@ a {
     background: var(--border);
     flex: 1;
 }
-
-/* MENU GRID */
 
 .menu-grid {
     display: grid;
@@ -996,9 +999,7 @@ a {
     transition: transform .35s;
 }
 
-.menu-card:hover img {
-    transform: scale(1.05);
-}
+.menu-card:hover img { transform: scale(1.05); }
 
 .image-label {
     position: absolute;
@@ -1012,9 +1013,7 @@ a {
     font-weight: 800;
 }
 
-.menu-info {
-    padding: 16px;
-}
+.menu-info { padding: 16px; }
 
 .menu-info h3 {
     font-family: 'Playfair Display', serif;
@@ -1064,11 +1063,7 @@ a {
     white-space: nowrap;
 }
 
-.add-btn:hover {
-    background: #8a6339;
-}
-
-/* EMPTY STATE */
+.add-btn:hover { background: #8a6339; }
 
 .empty {
     text-align: center;
@@ -1085,8 +1080,6 @@ a {
     font-size: 35px;
     margin-bottom: 10px;
 }
-
-/* CART BAR */
 
 .cart-panel {
     position: fixed;
@@ -1189,9 +1182,7 @@ a {
     white-space: nowrap;
 }
 
-.checkout-btn:hover {
-    background: #805d36;
-}
+.checkout-btn:hover { background: #805d36; }
 
 .cart-list {
     margin-top: 12px;
@@ -1226,9 +1217,7 @@ a {
     gap: 7px;
 }
 
-.quantity-controls form {
-    margin: 0;
-}
+.quantity-controls form { margin: 0; }
 
 .quantity-controls button {
     min-width: 29px;
@@ -1241,9 +1230,7 @@ a {
     font-weight: 800;
 }
 
-.quantity-controls button:hover {
-    background: #e9ddca;
-}
+.quantity-controls button:hover { background: #e9ddca; }
 
 .quantity-number {
     font-size: 12px;
@@ -1260,8 +1247,6 @@ a {
     font-size: 10px;
 }
 
-/* RESPONSIVE */
-
 @media(max-width: 950px) {
     .menu-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1270,13 +1255,8 @@ a {
 
 @media(max-width: 650px) {
 
-    .hero {
-        padding: 23px 16px 32px;
-    }
-
-    .brand-name {
-        font-size: 17px;
-    }
+    .hero { padding: 23px 16px 32px; }
+    .brand-name { font-size: 17px; }
 
     .brand-icon {
         width: 40px;
@@ -1289,34 +1269,19 @@ a {
         padding: 9px 12px;
     }
 
-    .hero-main {
-        padding-top: 29px;
-    }
+    .hero-main { padding-top: 29px; }
+    .hero h1 { font-size: 36px; }
 
-    .hero h1 {
-        font-size: 36px;
-    }
-
-    .container {
-        padding: 19px 13px 250px;
-    }
+    .container { padding: 19px 13px 250px; }
 
     .menu-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 11px;
     }
 
-    .menu-image-wrap {
-        height: 130px;
-    }
-
-    .menu-info {
-        padding: 11px;
-    }
-
-    .menu-info h3 {
-        font-size: 14px;
-    }
+    .menu-image-wrap { height: 130px; }
+    .menu-info { padding: 11px; }
+    .menu-info h3 { font-size: 14px; }
 
     .description {
         font-size: 10px;
@@ -1329,13 +1294,8 @@ a {
         gap: 10px;
     }
 
-    .add-btn {
-        width: 100%;
-    }
-
-    .price {
-        font-size: 14px;
-    }
+    .add-btn { width: 100%; }
+    .price { font-size: 14px; }
 
     .finished-box {
         align-items: flex-start;
@@ -1343,29 +1303,13 @@ a {
         padding: 16px;
     }
 
-    .finished-btn {
-        width: 100%;
-    }
+    .finished-btn { width: 100%; }
+    .section-heading h2 { font-size: 23px; }
+    .category-title h2 { font-size: 20px; }
 
-    .section-heading h2 {
-        font-size: 23px;
-    }
-
-    .category-title h2 {
-        font-size: 20px;
-    }
-
-    .cart-panel {
-        padding: 11px 12px 13px;
-    }
-
-    .cart-summary {
-        gap: 8px;
-    }
-
-    .cart-left {
-        gap: 8px;
-    }
+    .cart-panel { padding: 11px 12px 13px; }
+    .cart-summary { gap: 8px; }
+    .cart-left { gap: 8px; }
 
     .cart-icon {
         width: 38px;
@@ -1373,17 +1317,9 @@ a {
         font-size: 18px;
     }
 
-    .cart-title {
-        font-size: 11px;
-    }
-
-    .cart-subtitle {
-        font-size: 9px;
-    }
-
-    .cart-total {
-        font-size: 12px;
-    }
+    .cart-title { font-size: 11px; }
+    .cart-subtitle { font-size: 9px; }
+    .cart-total { font-size: 12px; }
 
     .checkout-btn {
         padding: 12px 13px;
@@ -1392,18 +1328,9 @@ a {
 }
 
 @media(max-width: 370px) {
-
-    .menu-image-wrap {
-        height: 110px;
-    }
-
-    .hero h1 {
-        font-size: 31px;
-    }
-
-    .cart-total {
-        display: none;
-    }
+    .menu-image-wrap { height: 110px; }
+    .hero h1 { font-size: 31px; }
+    .cart-total { display: none; }
 }
 
 </style>
@@ -1411,8 +1338,6 @@ a {
 </head>
 
 <body>
-
-<!-- HERO HEADER -->
 
 <header class="hero">
 
@@ -1467,8 +1392,6 @@ a {
 
 <main class="container">
 
-    <!-- FLASH MESSAGES -->
-
     <?php if ($message): ?>
         <div class="alert message">
             ✓ <?= h($message) ?>
@@ -1480,8 +1403,6 @@ a {
             ⚠ <?= h($error) ?>
         </div>
     <?php endif; ?>
-
-    <!-- CATEGORY NAVIGATION -->
 
     <?php if (!empty($categories)): ?>
 
@@ -1513,8 +1434,6 @@ a {
         </nav>
 
     <?php endif; ?>
-
-    <!-- TABLE FINISHED REQUEST -->
 
     <section class="finished-box">
 
@@ -1572,17 +1491,8 @@ a {
                 <form method="POST"
                       onsubmit="return confirm('Are you sure you have finished dining?');">
 
-                    <input
-                        type="hidden"
-                        name="csrf_token"
-                        value="<?= h($csrfToken) ?>"
-                    >
-
-                    <input
-                        type="hidden"
-                        name="action"
-                        value="table_finished"
-                    >
+                    <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                    <input type="hidden" name="action" value="table_finished">
 
                     <button type="submit" class="finished-btn">
                         ✓ Table Finished
@@ -1620,8 +1530,6 @@ a {
 
     </section>
 
-    <!-- MENU TITLE -->
-
     <div class="section-heading" id="menu-start">
 
         <div>
@@ -1635,21 +1543,15 @@ a {
 
     </div>
 
-    <!-- MENU LIST -->
-
     <?php if (empty($menus)): ?>
 
         <div class="empty">
-
             <div class="empty-icon">🍽️</div>
-
             <strong>No Menu Available</strong>
-
             <div>
                 There are currently no available menu items.
                 Please check again later.
             </div>
-
         </div>
 
     <?php else: ?>
@@ -1670,13 +1572,8 @@ a {
             >
 
                 <div class="category-title">
-
-                    <h2>
-                        <?= h($category["category_name"]) ?>
-                    </h2>
-
+                    <h2><?= h($category["category_name"]) ?></h2>
                     <div class="category-line"></div>
-
                 </div>
 
                 <div class="menu-grid">
@@ -1684,11 +1581,10 @@ a {
                     <?php foreach ($groupedMenus[$categoryId] as $menu): ?>
 
                         <?php
-                        $imagePath = $menu["display_image"] ?? "";
-
-                        if (empty($imagePath)) {
-                            $imagePath = "../assets/images/no-image.png";
-                        }
+                        // FIXED IMAGE PATH
+                        $imagePath = menuImageUrl(
+                            $menu["display_image"] ?? ""
+                        );
                         ?>
 
                         <article class="menu-card">
@@ -1727,17 +1623,8 @@ a {
 
                                     <form method="POST">
 
-                                        <input
-                                            type="hidden"
-                                            name="csrf_token"
-                                            value="<?= h($csrfToken) ?>"
-                                        >
-
-                                        <input
-                                            type="hidden"
-                                            name="action"
-                                            value="add"
-                                        >
+                                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                        <input type="hidden" name="action" value="add">
 
                                         <input
                                             type="hidden"
@@ -1768,8 +1655,6 @@ a {
     <?php endif; ?>
 
 </main>
-
-<!-- STICKY CART -->
 
 <div class="cart-panel">
 
@@ -1851,12 +1736,9 @@ a {
                             </div>
 
                             <div class="cart-item-price">
-
                                 <?= number_format((float)$item["price"], 0) ?>
                                 × <?= (int)$item["quantity"] ?>
-
                                 = <?= number_format($item["subtotal"], 0) ?> MMK
-
                             </div>
 
                         </div>
@@ -1865,17 +1747,8 @@ a {
 
                             <form method="POST">
 
-                                <input
-                                    type="hidden"
-                                    name="csrf_token"
-                                    value="<?= h($csrfToken) ?>"
-                                >
-
-                                <input
-                                    type="hidden"
-                                    name="action"
-                                    value="decrease"
-                                >
+                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                <input type="hidden" name="action" value="decrease">
 
                                 <input
                                     type="hidden"
@@ -1893,17 +1766,8 @@ a {
 
                             <form method="POST">
 
-                                <input
-                                    type="hidden"
-                                    name="csrf_token"
-                                    value="<?= h($csrfToken) ?>"
-                                >
-
-                                <input
-                                    type="hidden"
-                                    name="action"
-                                    value="increase"
-                                >
+                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                <input type="hidden" name="action" value="increase">
 
                                 <input
                                     type="hidden"
@@ -1917,17 +1781,8 @@ a {
 
                             <form method="POST">
 
-                                <input
-                                    type="hidden"
-                                    name="csrf_token"
-                                    value="<?= h($csrfToken) ?>"
-                                >
-
-                                <input
-                                    type="hidden"
-                                    name="action"
-                                    value="remove"
-                                >
+                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                                <input type="hidden" name="action" value="remove">
 
                                 <input
                                     type="hidden"
