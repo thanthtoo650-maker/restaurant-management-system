@@ -1,3 +1,4 @@
+
 <?php
 session_start();
 
@@ -10,7 +11,7 @@ if (!isset($_SESSION["user_id"])) {
 }
 
 // Check Admin Role
-if (!in_array($_SESSION["role"], ["ADMIN", "SUPER_ADMIN"], true)) {
+if (!in_array($_SESSION["role"] ?? "", ["ADMIN", "SUPER_ADMIN"], true)) {
     die("Access Denied!");
 }
 
@@ -131,6 +132,12 @@ function e($value) {
             font-size: 14px;
         }
 
+        .header-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
         .btn {
             display: inline-block;
             padding: 12px 18px;
@@ -147,9 +154,17 @@ function e($value) {
             color: white;
         }
 
+        .btn-primary:hover {
+            background: #1d4ed8;
+        }
+
         .btn-secondary {
             background: #e8edf5;
             color: #344054;
+        }
+
+        .btn-secondary:hover {
+            background: #dce4f0;
         }
 
         .stats {
@@ -177,21 +192,10 @@ function e($value) {
             font-size: 29px;
         }
 
-        .blue {
-            color: #2563eb;
-        }
-
-        .green {
-            color: #16a36a;
-        }
-
-        .orange {
-            color: #e58a18;
-        }
-
-        .gray {
-            color: #64748b;
-        }
+        .blue { color: #2563eb; }
+        .green { color: #16a36a; }
+        .orange { color: #e58a18; }
+        .gray { color: #64748b; }
 
         .content {
             background: white;
@@ -279,7 +283,6 @@ function e($value) {
             color: #475569;
         }
 
-        /* QR Code Link */
         .qr-link {
             color: #16a36a;
             text-decoration: none;
@@ -287,7 +290,6 @@ function e($value) {
             margin-right: 14px;
         }
 
-        /* Edit Link */
         .action-link {
             color: #2563eb;
             text-decoration: none;
@@ -337,6 +339,15 @@ function e($value) {
             .content {
                 padding: 16px;
             }
+
+            .header-actions {
+                width: 100%;
+            }
+
+            .header-actions .btn {
+                flex: 1;
+                text-align: center;
+            }
         }
 
     </style>
@@ -355,52 +366,49 @@ function e($value) {
             <p>Manage restaurant tables and their availability.</p>
         </div>
 
-        <a href="add.php" class="btn btn-primary">
-            + Add New Table
-        </a>
+        <div class="header-actions">
+
+            <a href="/admin/dashboard.php" class="btn btn-secondary">
+                &larr; Back to Dashboard
+            </a>
+
+            <a href="add.php" class="btn btn-primary">
+                + Add New Table
+            </a>
+
+        </div>
 
     </div>
-
 
     <!-- Statistics -->
     <div class="stats">
 
         <div class="stat-card">
             <p>Total Tables</p>
-            <h2 class="blue">
-                <?= $stats["total"] ?>
-            </h2>
+            <h2 class="blue"><?= $stats["total"] ?></h2>
         </div>
 
         <div class="stat-card">
             <p>Available</p>
-            <h2 class="green">
-                <?= $stats["available"] ?>
-            </h2>
+            <h2 class="green"><?= $stats["available"] ?></h2>
         </div>
 
         <div class="stat-card">
             <p>Occupied</p>
-            <h2 class="orange">
-                <?= $stats["occupied"] ?>
-            </h2>
+            <h2 class="orange"><?= $stats["occupied"] ?></h2>
         </div>
 
         <div class="stat-card">
             <p>Cleaning</p>
-            <h2 class="gray">
-                <?= $stats["cleaning"] ?>
-            </h2>
+            <h2 class="gray"><?= $stats["cleaning"] ?></h2>
         </div>
 
     </div>
-
 
     <!-- Table Content -->
     <div class="content">
 
         <h2 class="content-title">Restaurant Tables</h2>
-
 
         <!-- Search and Filter -->
         <form method="GET" class="filters">
@@ -443,7 +451,6 @@ function e($value) {
 
         </form>
 
-
         <!-- Table List -->
         <div class="table-wrapper">
 
@@ -465,15 +472,11 @@ function e($value) {
 
                     <?php while ($table = $tables->fetch_assoc()): ?>
 
-                        <?php
-                        $statusClass = strtolower($table["status"]);
-                        ?>
+                        <?php $statusClass = strtolower($table["status"]); ?>
 
                         <tr>
 
-                            <td>
-                                #<?= e($table["id"]) ?>
-                            </td>
+                            <td>#<?= e($table["id"]) ?></td>
 
                             <td>
                                 <strong>
@@ -481,9 +484,7 @@ function e($value) {
                                 </strong>
                             </td>
 
-                            <td>
-                                <?= e($table["capacity"]) ?> Persons
-                            </td>
+                            <td><?= e($table["capacity"]) ?> Persons</td>
 
                             <td>
                                 <span class="status <?= e($statusClass) ?>">
@@ -491,7 +492,6 @@ function e($value) {
                                 </span>
                             </td>
 
-                            <!-- QR Code and Edit Actions -->
                             <td>
 
                                 <a
@@ -521,13 +521,10 @@ function e($value) {
             <?php else: ?>
 
                 <div class="empty">
-
                     <h3>No Tables Found</h3>
-
                     <p>
                         Add your first restaurant table to get started.
                     </p>
-
                 </div>
 
             <?php endif; ?>
