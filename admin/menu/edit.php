@@ -8,9 +8,11 @@ if (!isset($_SESSION["user_id"])) {
     exit;
 }
 
-if (!in_array($_SESSION["role"], ["ADMIN", "SUPER_ADMIN"])) {
+if (!in_array($_SESSION["role"] ?? "", ["ADMIN", "SUPER_ADMIN"], true)) {
     die("Access Denied!");
 }
+
+date_default_timezone_set("Asia/Yangon");
 
 $menuId = filter_input(INPUT_GET, "id", FILTER_VALIDATE_INT);
 
@@ -20,13 +22,157 @@ if (!$menuId || $menuId <= 0) {
 }
 
 $error = "";
-$projectRoot = dirname(__DIR__, 2);
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+$supabaseUrl = rtrim(getenv("SUPABASE_URL") ?: "", "/");
+$supabaseKey = getenv("SUPABASE_SECRET_KEY") ?: "";
+
+$bucketName = "restaurant-images";
+$storageFolder = "menu_images";
 
 function e($value) {
     return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
 }
 
-// Load Existing Menu
+// ==========================================
+// SUPABASE UPLOAD FUNCTION
+// ==========================================
+
+function supabaseUploadImage(
+    $tmpFile,
+    $fileName,
+    $mimeType,
+    $supabaseUrl,
+    $supabaseKey,
+    $bucketName,
+    $storageFolder
+) {
+    if (!function_exists("curl_init")) {
+        throw new Exception("PHP cURL extension is not enabled.");
+    }
+
+    if ($supabaseUrl === "" || $supabaseKey === "") {
+        throw new Exception("Supabase configuration is missing.");
+    }
+
+    $fileContent = file_get_contents($tmpFile);
+
+    if ($fileContent === false) {
+        throw new Exception("Unable to read uploaded image.");
+    }
+
+    $objectPath = $storageFolder . "/" . $fileName;
+
+    $url = $supabaseUrl .
+        "/storage/v1/object/" .
+        $bucketName . "/" .
+        $objectPath;
+
+    $ch = curl_init($url);
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $fileContent,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            "apikey: " . $supabaseKey,
+            "Authorization: Bearer " . $supabaseKey,
+            "Content-Type: " . $mimeType,
+            "x-upsert: false"
+        ],
+        CURLOPT_TIMEOUT => 60
+    ]);
+
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+
+    curl_close($ch);
+
+    if ($response === false || $curlError !== "") {
+        throw new Exception("Supabase upload connection failed.");
+    }
+
+    if (!in_array($httpCode, [200, 201], true)) {
+        error_log("Supabase Upload Error: " . $response);
+
+        throw new Exception(
+            "Supabase upload failed. HTTP " . $httpCode
+        );
+    }
+
+    return $supabaseUrl .
+        "/storage/v1/object/public/" .
+        $bucketName . "/" .
+        $objectPath;
+}
+
+// ==========================================
+// SUPABASE DELETE FUNCTION
+// ==========================================
+
+function supabaseDeleteImage(
+    $imageUrl,
+    $supabaseUrl,
+    $supabaseKey,
+    $bucketName,
+    $storageFolder
+) {
+    if (
+        $supabaseUrl === "" ||
+        $supabaseKey === "" ||
+        !function_exists("curl_init")
+    ) {
+        return false;
+    }
+
+    $publicPrefix = $supabaseUrl .
+        "/storage/v1/object/public/" .
+        $bucketName . "/";
+
+    if (strpos($imageUrl, $publicPrefix) !== 0) {
+        return false;
+    }
+
+    $objectPath = substr($imageUrl, strlen($publicPrefix));
+
+    if (strpos($objectPath, $storageFolder . "/") !== 0) {
+        return false;
+    }
+
+    $url = $supabaseUrl .
+        "/storage/v1/object/" .
+        $bucketName . "/" .
+        $objectPath;
+
+    $ch = curl_init($url);
+
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST => "DELETE",
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            "apikey: " . $supabaseKey,
+            "Authorization: Bearer " . $supabaseKey
+        ],
+        CURLOPT_TIMEOUT => 30
+    ]);
+
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+    curl_close($ch);
+
+    return $response !== false &&
+        in_array($httpCode, [200, 204], true);
+}
+
+// ==========================================
+// LOAD EXISTING MENU
+// ==========================================
+
 $stmt = $conn->prepare("
     SELECT id, category_id, menu_name, description,
            image, price, status
@@ -34,21 +180,30 @@ $stmt = $conn->prepare("
     WHERE id = ?
     LIMIT 1
 ");
+
 $stmt->bind_param("i", $menuId);
 $stmt->execute();
+
 $menu = $stmt->get_result()->fetch_assoc();
+
 $stmt->close();
 
 if (!$menu) {
     die("Menu item not found.");
 }
 
-// CSRF Token
+// ==========================================
+// CSRF TOKEN
+// ==========================================
+
 if (empty($_SESSION["csrf_token"])) {
     $_SESSION["csrf_token"] = bin2hex(random_bytes(32));
 }
 
-// Load Categories
+// ==========================================
+// LOAD CATEGORIES
+// ==========================================
+
 $categories = [];
 
 $categoryStmt = $conn->prepare("
@@ -57,6 +212,7 @@ $categoryStmt = $conn->prepare("
     WHERE status = 1 OR id = ?
     ORDER BY category_name ASC
 ");
+
 $categoryStmt->bind_param("i", $menu["category_id"]);
 $categoryStmt->execute();
 
@@ -68,12 +224,18 @@ while ($row = $categoryResult->fetch_assoc()) {
 
 $categoryStmt->close();
 
-// Form Submission
+// ==========================================
+// FORM SUBMISSION
+// ==========================================
+
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     if (
         !isset($_POST["csrf_token"]) ||
-        !hash_equals($_SESSION["csrf_token"], $_POST["csrf_token"])
+        !hash_equals(
+            $_SESSION["csrf_token"],
+            $_POST["csrf_token"]
+        )
     ) {
         $error = "Invalid request. Please refresh the page.";
     } else {
@@ -84,13 +246,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $priceInput = trim($_POST["price"] ?? "");
         $statusInput = $_POST["status"] ?? "";
 
+        // Menu name validation
         if ($menuName === "") {
             $error = "Please enter menu name.";
         } elseif (mb_strlen($menuName) > 150) {
             $error = "Menu name must not exceed 150 characters.";
         }
 
-        // Category Validation
+        // Category validation
         if ($error === "") {
 
             $categoryCheck = $conn->prepare("
@@ -119,7 +282,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
         }
 
-        // Price Validation
+        // Price validation
         if (
             $error === "" &&
             !preg_match('/^\d{1,10}(\.\d{1,2})?$/', $priceInput)
@@ -127,7 +290,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $error = "Please enter a valid price.";
         }
 
-        // Status Validation
+        // Status validation
         if (
             $error === "" &&
             !in_array($statusInput, ["0", "1"], true)
@@ -135,23 +298,32 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $error = "Invalid menu status.";
         }
 
+        // Keep existing image
         $imagePath = $menu["image"];
         $newUploadedImage = null;
 
-        // Image Upload
+        // ======================================
+        // IMAGE UPLOAD TO SUPABASE
+        // ======================================
+
         if (
             $error === "" &&
             isset($_FILES["menu_image"]) &&
             $_FILES["menu_image"]["error"] !== UPLOAD_ERR_NO_FILE
         ) {
 
-            if ($_FILES["menu_image"]["error"] !== UPLOAD_ERR_OK) {
-                $error = "Image upload failed.";
-            } elseif ($_FILES["menu_image"]["size"] > 5 * 1024 * 1024) {
-                $error = "Image size must not exceed 5 MB.";
-            } else {
+            try {
+
+                if ($_FILES["menu_image"]["error"] !== UPLOAD_ERR_OK) {
+                    throw new Exception("Image upload failed.");
+                }
+
+                if ($_FILES["menu_image"]["size"] > 5 * 1024 * 1024) {
+                    throw new Exception("Image size must not exceed 5 MB.");
+                }
 
                 $tmpFile = $_FILES["menu_image"]["tmp_name"];
+
                 $imageInfo = @getimagesize($tmpFile);
 
                 $allowedMimeTypes = [
@@ -162,65 +334,63 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $mimeType = $imageInfo["mime"] ?? "";
 
-                if (!$imageInfo || !isset($allowedMimeTypes[$mimeType])) {
-                    $error = "Only JPG, PNG and WEBP images are allowed.";
-                } else {
-
-                    $uploadDirectory =
-                        $projectRoot . "/assets/menu_images";
-
-                    if (
-                        !is_dir($uploadDirectory) &&
-                        !mkdir($uploadDirectory, 0755, true)
-                    ) {
-                        $error = "Cannot create image upload folder.";
-                    } elseif (!is_writable($uploadDirectory)) {
-                        $error = "Image folder is not writable.";
-                    } else {
-
-                        $extension = $allowedMimeTypes[$mimeType];
-
-                        $fileName =
-                            bin2hex(random_bytes(16)) . "." . $extension;
-
-                        $destination =
-                            $uploadDirectory . "/" . $fileName;
-
-                        if (move_uploaded_file($tmpFile, $destination)) {
-
-                            $newUploadedImage =
-                                "assets/menu_images/" . $fileName;
-
-                            $imagePath = $newUploadedImage;
-
-                        } else {
-                            $error = "Unable to save uploaded image.";
-                        }
-                    }
+                if (
+                    !$imageInfo ||
+                    !isset($allowedMimeTypes[$mimeType])
+                ) {
+                    throw new Exception(
+                        "Only JPG, PNG and WEBP images are allowed."
+                    );
                 }
+
+                $extension = $allowedMimeTypes[$mimeType];
+
+                $fileName =
+                    bin2hex(random_bytes(16)) . "." . $extension;
+
+                $newUploadedImage = supabaseUploadImage(
+                    $tmpFile,
+                    $fileName,
+                    $mimeType,
+                    $supabaseUrl,
+                    $supabaseKey,
+                    $bucketName,
+                    $storageFolder
+                );
+
+                $imagePath = $newUploadedImage;
+
+            } catch (Throwable $e) {
+
+                error_log(
+                    "Menu Image Upload Error: " . $e->getMessage()
+                );
+
+                $error = $e->getMessage();
             }
         }
 
-        // Update Database
+        // ======================================
+        // UPDATE DATABASE
+        // ======================================
+
         if ($error === "") {
 
             $price = (float)$priceInput;
             $status = (int)$statusInput;
 
-            $updateStmt = $conn->prepare("
-                UPDATE menus
-                SET category_id = ?,
-                    menu_name = ?,
-                    description = ?,
-                    image = ?,
-                    price = ?,
-                    status = ?
-                WHERE id = ?
-            ");
+            try {
 
-            if (!$updateStmt) {
-                $error = "Database error: " . $conn->error;
-            } else {
+                $updateStmt = $conn->prepare("
+                    UPDATE menus
+                    SET category_id = ?,
+                        menu_name = ?,
+                        description = ?,
+                        image = ?,
+                        price = ?,
+                        status = ?
+                    WHERE id = ?
+                ");
 
                 $updateStmt->bind_param(
                     "isssdii",
@@ -233,64 +403,91 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $menuId
                 );
 
-                if ($updateStmt->execute()) {
+                $updateStmt->execute();
+                $updateStmt->close();
 
-                    $updateStmt->close();
+                // Delete old image only after DB update
+                if (
+                    $newUploadedImage !== null &&
+                    !empty($menu["image"]) &&
+                    $menu["image"] !== $newUploadedImage
+                ) {
 
-                    // Delete Old Image
+                    // Supabase URL
                     if (
-                        $newUploadedImage !== null &&
-                        !empty($menu["image"]) &&
+                        strpos(
+                            $menu["image"],
+                            $supabaseUrl . "/storage/v1/object/public/"
+                        ) === 0
+                    ) {
+                        supabaseDeleteImage(
+                            $menu["image"],
+                            $supabaseUrl,
+                            $supabaseKey,
+                            $bucketName,
+                            $storageFolder
+                        );
+                    }
+
+                    // Old local image
+                    elseif (
                         strpos(
                             $menu["image"],
                             "assets/menu_images/"
                         ) === 0
                     ) {
+                        $projectRoot = dirname(__DIR__, 2);
 
                         $oldFileName = basename($menu["image"]);
 
+                        $oldDirectory =
+                            $projectRoot . "/assets/menu_images";
+
                         $oldFile =
-                            $projectRoot .
-                            "/assets/menu_images/" .
-                            $oldFileName;
+                            $oldDirectory . "/" . $oldFileName;
 
                         if (
                             is_file($oldFile) &&
                             realpath(dirname($oldFile)) ===
-                            realpath($projectRoot . "/assets/menu_images")
+                            realpath($oldDirectory)
                         ) {
                             unlink($oldFile);
                         }
                     }
+                }
 
-                    $_SESSION["csrf_token"] =
-                        bin2hex(random_bytes(32));
+                $_SESSION["csrf_token"] =
+                    bin2hex(random_bytes(32));
 
-                    header("Location: index.php?updated=1");
-                    exit;
+                header("Location: index.php?updated=1");
+                exit;
 
-                } else {
+            } catch (Throwable $e) {
 
-                    $error = "Unable to update menu: " .
-                        $updateStmt->error;
+                error_log("Menu Update Error: " . $e->getMessage());
 
-                    $updateStmt->close();
+                $error = "Unable to update menu. Please try again.";
 
-                    if ($newUploadedImage !== null) {
-                        $newFile =
-                            $projectRoot . "/" . $newUploadedImage;
+                // Delete new image if database update fails
+                if ($newUploadedImage !== null) {
 
-                        if (is_file($newFile)) {
-                            unlink($newFile);
-                        }
-                    }
+                    supabaseDeleteImage(
+                        $newUploadedImage,
+                        $supabaseUrl,
+                        $supabaseKey,
+                        $bucketName,
+                        $storageFolder
+                    );
                 }
             }
         }
     }
 }
 
-// Form Values
+// ==========================================
+// FORM VALUES
+// ==========================================
+
 $formMenu = [
     "menu_name" => $_POST["menu_name"] ?? $menu["menu_name"],
     "category_id" => (int)($_POST["category_id"] ?? $menu["category_id"]),
@@ -956,7 +1153,11 @@ input[type="file"] {
                                 <?php if (!empty($menu["image"])): ?>
 
                                     <img
-                                        src="../../<?= e(ltrim($menu["image"], "/")) ?>"
+                                        src="<?= e(
+                                            preg_match('/^https?:\/\//i', $menu["image"])
+                                                ? $menu["image"]
+                                                : "../../" . ltrim($menu["image"], "/")
+                                        ) ?>"
                                         class="current-image"
                                         alt="Current Menu Image"
                                     >
@@ -989,6 +1190,8 @@ input[type="file"] {
                                     Leave empty to keep the existing image.
                                     <br>
                                     JPG, PNG, WEBP · Maximum 5 MB
+                                    <br>
+                                    New images are stored in Supabase Storage.
                                 </p>
 
                             </div>
@@ -1082,6 +1285,7 @@ menuImage.addEventListener("change", function () {
         }
 
         const noImageText = imageBox.querySelector("span");
+
         if (noImageText) {
             noImageText.style.display = "none";
         }
