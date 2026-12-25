@@ -491,7 +491,7 @@ body {
             Order Management
         </a>
 
-        <a href="#payment-management" class="nav-link">
+        <a href="admin/payment_management.php" class="nav-link">
             <span class="nav-icon">💳</span>
             Payment Management
         </a>
