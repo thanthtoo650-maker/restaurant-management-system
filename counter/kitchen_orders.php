@@ -1,6 +1,6 @@
+
 <?php
 session_start();
-
 require_once "../config/database.php";
 
 date_default_timezone_set("Asia/Yangon");
@@ -14,12 +14,13 @@ if (!isset($_SESSION["user_id"])) {
     exit;
 }
 
-if (($_SESSION["role"] ?? "") !== "COUNTER") {
+if (strtoupper(trim($_SESSION["role"] ?? "")) !== "COUNTER") {
     http_response_code(403);
     exit("Access Denied. Counter Staff Only.");
 }
 
 $branchId = 1;
+$today = date("Y-m-d");
 
 function e($value)
 {
@@ -27,7 +28,8 @@ function e($value)
 }
 
 // =====================================
-// 2. GET KITCHEN ORDERS
+// 2. GET TODAY'S ACTIVE KITCHEN ORDERS
+// Same date condition as Counter Dashboard
 // =====================================
 
 $sql = "
@@ -43,18 +45,37 @@ $sql = "
         oq.queue_sequence,
         rt.table_number
     FROM kitchen_tasks kt
+
     INNER JOIN orders o
         ON o.id = kt.order_id
        AND o.branch_id = kt.branch_id
-    LEFT JOIN order_queue oq
-        ON oq.order_id = kt.order_id
-       AND oq.branch_id = kt.branch_id
+
+    INNER JOIN (
+        SELECT
+            order_id,
+            MAX(id) AS latest_queue_id
+        FROM order_queue
+        WHERE branch_id = ?
+          AND queue_sequence IS NOT NULL
+          AND DATE(created_at) = ?
+        GROUP BY order_id
+    ) latest_queue
+        ON latest_queue.order_id = o.id
+
+    INNER JOIN order_queue oq
+        ON oq.id = latest_queue.latest_queue_id
+
     LEFT JOIN table_sessions ts
         ON ts.id = o.table_session_id
+       AND ts.branch_id = o.branch_id
+
     LEFT JOIN restaurant_tables rt
         ON rt.id = ts.table_id
+       AND rt.branch_id = ts.branch_id
+
     WHERE kt.branch_id = ?
       AND kt.status IN ('WAITING', 'PREPARING', 'READY')
+
     ORDER BY
         CASE kt.status
             WHEN 'READY' THEN 1
@@ -72,7 +93,7 @@ if (!$stmt) {
     die("Database Error: " . e($conn->error));
 }
 
-$stmt->bind_param("i", $branchId);
+$stmt->bind_param("isi", $branchId, $today, $branchId);
 $stmt->execute();
 
 $result = $stmt->get_result();
@@ -104,7 +125,7 @@ foreach ($orders as $order) {
 }
 
 // =====================================
-// 4. PREPARE ORDER ITEMS QUERY
+// 4. ORDER ITEMS QUERY
 // =====================================
 
 $itemStmt = $conn->prepare("
@@ -124,7 +145,6 @@ if (!$itemStmt) {
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
 
 <meta charset="UTF-8">
@@ -135,7 +155,6 @@ if (!$itemStmt) {
 <meta http-equiv="refresh" content="10">
 
 <style>
-
 * {
     box-sizing: border-box;
 }
@@ -351,7 +370,6 @@ body {
         padding: 15px;
     }
 }
-
 </style>
 
 </head>
@@ -359,11 +377,8 @@ body {
 <body>
 
 <header class="header">
-
     <h2>Kitchen Orders</h2>
-
     <p>Restaurant Counter Management</p>
-
 </header>
 
 <main class="container">
@@ -372,43 +387,30 @@ body {
         ← Back to Counter Dashboard
     </a>
 
-    <!-- SUMMARY -->
-
     <div class="summary">
 
         <div class="summary-card">
-
             <h3>Waiting Orders</h3>
-
             <strong class="waiting-count">
                 <?= $waitingCount ?>
             </strong>
-
         </div>
 
         <div class="summary-card">
-
             <h3>Preparing Orders</h3>
-
             <strong class="preparing-count">
                 <?= $preparingCount ?>
             </strong>
-
         </div>
 
         <div class="summary-card">
-
             <h3>Ready Orders</h3>
-
             <strong class="ready-count">
                 <?= $readyCount ?>
             </strong>
-
         </div>
 
     </div>
-
-    <!-- ORDER LIST -->
 
     <section class="section">
 
@@ -417,11 +419,8 @@ body {
         <?php if (empty($orders)): ?>
 
             <div class="empty">
-
                 <h3>No Kitchen Orders</h3>
-
-                <p>There are currently no active kitchen orders.</p>
-
+                <p>There are currently no active kitchen orders today.</p>
             </div>
 
         <?php else: ?>
@@ -436,19 +435,13 @@ body {
                 <div class="order-card <?= e($statusClass) ?>">
 
                     <div class="order-heading">
-
                         <div class="order-number">
-
                             Order #<?= e($order["order_number"]) ?>
-
                         </div>
 
                         <span class="status <?= e($statusClass) ?>">
-
                             <?= e($status) ?>
-
                         </span>
-
                     </div>
 
                     <div class="order-info">
@@ -469,21 +462,17 @@ body {
                         </div>
 
                         <?php if (!empty($order["accepted_at"])): ?>
-
                             <div>
                                 <strong>Accepted At:</strong>
                                 <?= e($order["accepted_at"]) ?>
                             </div>
-
                         <?php endif; ?>
 
                         <?php if (!empty($order["completed_at"])): ?>
-
                             <div>
                                 <strong>Ready At:</strong>
                                 <?= e($order["completed_at"]) ?>
                             </div>
-
                         <?php endif; ?>
 
                     </div>
@@ -493,38 +482,27 @@ body {
                         <strong>Order Items</strong>
 
                         <?php
-
-                        $itemStmt->bind_param(
-                            "i",
-                            $order["order_id"]
-                        );
-
+                        $itemStmt->bind_param("i", $order["order_id"]);
                         $itemStmt->execute();
-
                         $itemResult = $itemStmt->get_result();
 
                         while ($item = $itemResult->fetch_assoc()):
-
                         ?>
 
                             <div class="item">
 
                                 <div class="item-name">
-
                                     <?= e($item["menu_name_snapshot"]) ?>
 
                                     <span class="quantity">
                                         × <?= e($item["quantity"]) ?>
                                     </span>
-
                                 </div>
 
                                 <?php if (!empty($item["special_note"])): ?>
-
                                     <div class="note">
                                         Note: <?= e($item["special_note"]) ?>
                                     </div>
-
                                 <?php endif; ?>
 
                             </div>
@@ -534,13 +512,9 @@ body {
                     </div>
 
                     <?php if ($status === "READY"): ?>
-
                         <div class="ready-message">
-
                             ✓ KITCHEN COMPLETED — ORDER READY
-
                         </div>
-
                     <?php endif; ?>
 
                 </div>
@@ -558,7 +532,6 @@ body {
 </main>
 
 </body>
-
 </html>
 
 <?php
