@@ -83,6 +83,28 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         exit;
     }
 
+    // LOGOUT
+    if ($action === "logout") {
+        $_SESSION = [];
+
+        if (ini_get("session.use_cookies")) {
+            $cookieParams = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                "",
+                time() - 42000,
+                $cookieParams["path"],
+                $cookieParams["domain"],
+                $cookieParams["secure"],
+                $cookieParams["httponly"]
+            );
+        }
+
+        session_destroy();
+        header("Location: ../auth/login.php?logged_out=1");
+        exit;
+    }
+
     // MARK NOTIFICATION READ
     if ($action === "mark_notification_read") {
 
@@ -456,6 +478,13 @@ body {
 
 .header h2 { margin: 0; }
 
+.header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
 .sound-button {
     padding: 10px 14px;
     border: 0;
@@ -465,6 +494,18 @@ body {
     font-weight: bold;
     cursor: pointer;
 }
+
+.logout-button {
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 7px;
+    background: #dc2626;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.logout-button:hover { background: #b91c1c; }
 
 .container {
     max-width: 1200px;
@@ -604,7 +645,8 @@ body {
 
 .action-button:hover,
 .read-button:hover,
-.sound-button:hover { opacity: .88; }
+.sound-button:hover,
+.logout-button:hover { opacity: .88; }
 
 .empty {
     text-align: center;
@@ -681,6 +723,9 @@ body {
     .summary { grid-template-columns: 1fr; }
     .container { padding: 0 12px; }
     .header { padding: 18px; }
+    .header-actions { width: 100%; }
+    .header-actions form { flex: 1; }
+    .logout-button { width: 100%; }
     .tab-button { min-width: 100%; }
 }
 </style>
@@ -695,9 +740,17 @@ body {
             <p>Welcome, <?= e($waiterName) ?></p>
         </div>
 
-        <button type="button" class="sound-button" id="soundButton">
-            Enable Notification Sound
-        </button>
+        <div class="header-actions">
+            <button type="button" class="sound-button" id="soundButton">
+                Enable Notification Sound
+            </button>
+
+            <form method="POST" onsubmit="return confirm('Are you sure you want to logout?');">
+                <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                <input type="hidden" name="action" value="logout">
+                <button type="submit" class="logout-button">Logout</button>
+            </form>
+        </div>
     </div>
 </div>
 
