@@ -10,7 +10,7 @@ if (!isset($_SESSION["user_id"])) {
 }
 
 // Check Admin Role
-if (!in_array($_SESSION["role"] ?? "", ["ADMIN", "SUPER_ADMIN"])) {
+if (!in_array($_SESSION["role"] ?? "", ["ADMIN", "SUPER_ADMIN"], true)) {
     die("Access Denied!");
 }
 
@@ -92,9 +92,7 @@ $availableMenus = 0;
 $unavailableMenus = 0;
 
 while ($row = $result->fetch_assoc()) {
-
     $menus[] = $row;
-
     $totalMenus++;
 
     if ((int)$row["status"] === 1) {
@@ -114,6 +112,24 @@ function e($value) {
         "UTF-8"
     );
 }
+
+// Get correct image URL
+function getMenuImageUrl($image) {
+
+    $image = trim((string)$image);
+
+    if ($image === "") {
+        return "";
+    }
+
+    // Supabase or other external HTTPS image URL
+    if (preg_match('/^https?:\/\//i', $image)) {
+        return $image;
+    }
+
+    // Local image path
+    return "../../" . ltrim($image, "/");
+}
 ?>
 
 <!DOCTYPE html>
@@ -122,7 +138,6 @@ function e($value) {
 <head>
 
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Menu Management</title>
@@ -339,6 +354,7 @@ function e($value) {
             border-radius: 8px;
             object-fit: cover;
             background: #edf1f7;
+            display: block;
         }
 
         .no-image {
@@ -538,9 +554,7 @@ function e($value) {
     <?php if (!empty($message)): ?>
 
         <div class="alert <?= $messageType === "success" ? "alert-success" : "alert-error" ?>">
-
             <?= e($message) ?>
-
         </div>
 
     <?php endif; ?>
@@ -549,27 +563,18 @@ function e($value) {
     <div class="stats">
 
         <div class="stat-card">
-
             <p>Total Menu Items</p>
-
             <h2><?= $totalMenus ?></h2>
-
         </div>
 
         <div class="stat-card">
-
             <p>Available Menus</p>
-
             <h2><?= $availableMenus ?></h2>
-
         </div>
 
         <div class="stat-card">
-
             <p>Unavailable Menus</p>
-
             <h2><?= $unavailableMenus ?></h2>
-
         </div>
 
     </div>
@@ -625,7 +630,6 @@ function e($value) {
             <table>
 
                 <thead>
-
                     <tr>
                         <th>ID</th>
                         <th>Image</th>
@@ -635,9 +639,7 @@ function e($value) {
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
-
                 </thead>
-
 
                 <tbody>
 
@@ -645,22 +647,31 @@ function e($value) {
 
                     <?php foreach ($menus as $menu): ?>
 
+                        <?php
+                            $imageUrl = getMenuImageUrl($menu["image"]);
+                        ?>
+
                         <tr>
 
                             <td>
                                 <?= (int)$menu["id"] ?>
                             </td>
 
-
                             <td>
 
-                                <?php if (!empty($menu["image"])): ?>
+                                <?php if ($imageUrl !== ""): ?>
 
                                     <img
-                                        src="../../<?= e(ltrim($menu["image"], "/")) ?>"
+                                        src="<?= e($imageUrl) ?>"
                                         class="menu-image"
-                                        alt="Menu Image"
+                                        alt="<?= e($menu["menu_name"]) ?>"
+                                        loading="lazy"
+                                        onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
                                     >
+
+                                    <div class="no-image" style="display:none;">
+                                        No Image
+                                    </div>
 
                                 <?php else: ?>
 
@@ -672,23 +683,19 @@ function e($value) {
 
                             </td>
 
-
                             <td>
                                 <strong>
                                     <?= e($menu["menu_name"]) ?>
                                 </strong>
                             </td>
 
-
                             <td>
                                 <?= e($menu["category_name"]) ?>
                             </td>
 
-
                             <td>
                                 <?= number_format((float)$menu["price"], 2) ?>
                             </td>
-
 
                             <td>
 
@@ -708,7 +715,6 @@ function e($value) {
 
                             </td>
 
-
                             <td>
 
                                 <a
@@ -717,7 +723,6 @@ function e($value) {
                                 >
                                     Edit
                                 </a>
-
 
                                 <form
                                     action="delete.php"
@@ -756,14 +761,10 @@ function e($value) {
                 <?php else: ?>
 
                     <tr>
-
                         <td colspan="7" class="empty">
-
                             No menu items found.
                             Please add a new menu.
-
                         </td>
-
                     </tr>
 
                 <?php endif; ?>
