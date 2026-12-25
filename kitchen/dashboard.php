@@ -37,6 +37,28 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         exit("Invalid security token. Please refresh the page.");
     }
 
+    // LOGOUT
+    if ($action === "logout") {
+        $_SESSION = [];
+
+        if (ini_get("session.use_cookies")) {
+            $cookieParams = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                "",
+                time() - 42000,
+                $cookieParams["path"],
+                $cookieParams["domain"],
+                $cookieParams["secure"],
+                $cookieParams["httponly"]
+            );
+        }
+
+        session_destroy();
+        header("Location: ../auth/login.php?logged_out=1");
+        exit;
+    }
+
     if ($taskId <= 0) {
         exit("Invalid Kitchen Task ID.");
     }
@@ -373,6 +395,36 @@ body {
 
 .header h2 { margin: 0; }
 
+.header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.header-subtitle { margin: 7px 0 0; color: #d1d5db; }
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.logout-btn {
+    display: inline-block;
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 7px;
+    background: #dc2626;
+    color: #fff;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.logout-btn:hover { background: #b91c1c; }
+
 .container {
     max-width: 1200px;
     margin: 25px auto;
@@ -544,6 +596,9 @@ body {
 
 @media (max-width: 600px) {
     .header { padding: 18px; }
+    .header-top { align-items: flex-start; }
+    .header-actions, .header-actions form { width: 100%; }
+    .logout-btn { width: 100%; }
     .container { padding: 0 12px; }
 }
 </style>
@@ -552,8 +607,20 @@ body {
 <body>
 
 <div class="header">
-    <h2>Kitchen Dashboard</h2>
-    <p>Restaurant Kitchen Order Management</p>
+    <div class="header-top">
+        <div>
+            <h2>Kitchen Dashboard</h2>
+            <p class="header-subtitle">Restaurant Kitchen Order Management</p>
+        </div>
+
+        <div class="header-actions">
+            <form method="POST" onsubmit="return confirm('Are you sure you want to logout?');">
+                <input type="hidden" name="csrf_token" value="<?= e($_SESSION["csrf_token"]) ?>">
+                <input type="hidden" name="action" value="logout">
+                <button type="submit" class="logout-btn">Logout</button>
+            </form>
+        </div>
+    </div>
 </div>
 
 <div class="container">
