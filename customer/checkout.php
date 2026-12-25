@@ -1,3 +1,4 @@
+
 <?php
 session_start();
 
@@ -88,7 +89,7 @@ if (empty($_SESSION["checkout_csrf"])) {
 }
 
 // ============================================
-// 4. LOAD PAYMENT ACCOUNTS
+// 4. LOAD ALL ACTIVE PAYMENT ACCOUNTS
 // ============================================
 
 $paymentAccounts = [];
@@ -103,7 +104,6 @@ $stmt = $conn->prepare("
     FROM branch_payment_accounts
     WHERE branch_id = ?
       AND status = 'ACTIVE'
-      AND provider IN ('KBZPAY', 'WAVEPAY')
     ORDER BY id ASC
 ");
 
@@ -113,7 +113,12 @@ $stmt->execute();
 $result = $stmt->get_result();
 
 while ($row = $result->fetch_assoc()) {
-    $paymentAccounts[$row["provider"]] = $row;
+
+    // Use account ID so multiple accounts
+    // with the same provider can also be displayed.
+    $accountId = (int) $row["id"];
+
+    $paymentAccounts[$accountId] = $row;
 }
 
 $stmt->close();
@@ -274,7 +279,25 @@ function loadCheckoutCart(
 }
 
 // ============================================
-// 6. GET CURRENT CUSTOMER CART
+// 6. PAYMENT METHOD LABEL
+// ============================================
+
+function paymentMethodLabel($provider)
+{
+    $provider = strtoupper(trim((string) $provider));
+
+    $labels = [
+        "KBZPAY" => "KPay",
+        "WAVEPAY" => "WavePay"
+    ];
+
+    return $labels[$provider] ?? ucwords(
+        strtolower(str_replace(["_", "-"], " ", $provider))
+    );
+}
+
+// ============================================
+// 7. GET CURRENT CUSTOMER CART
 // ============================================
 
 $cartData = null;
@@ -304,7 +327,7 @@ if (!$successOrder) {
 }
 
 // ============================================
-// 7. SUBMIT ORDER
+// 8. SUBMIT ORDER
 // ============================================
 
 if (
@@ -330,26 +353,59 @@ if (
             );
         }
 
-        // PAYMENT METHOD
-        $provider = $_POST["payment_method"] ?? "";
+        // ====================================
+        // VALIDATE SELECTED PAYMENT ACCOUNT
+        // ====================================
+
+        $paymentAccountId = filter_var(
+            $_POST["payment_account_id"] ?? null,
+            FILTER_VALIDATE_INT
+        );
 
         if (
-            !in_array(
-                $provider,
-                ["KBZPAY", "WAVEPAY"],
-                true
-            )
+            !$paymentAccountId ||
+            !isset($paymentAccounts[$paymentAccountId])
         ) {
             throw new Exception("Please select a payment method.");
         }
 
-        if (!isset($paymentAccounts[$provider])) {
+        // Recheck the account directly from DB.
+        // This prevents submitting an account that
+        // was disabled after the checkout page loaded.
+
+        $accountStmt = $conn->prepare("
+            SELECT id, provider
+            FROM branch_payment_accounts
+            WHERE id = ?
+              AND branch_id = ?
+              AND status = 'ACTIVE'
+            LIMIT 1
+        ");
+
+        $accountStmt->bind_param(
+            "ii",
+            $paymentAccountId,
+            $branchId
+        );
+
+        $accountStmt->execute();
+
+        $selectedAccount = $accountStmt->get_result()->fetch_assoc();
+
+        $accountStmt->close();
+
+        if (!$selectedAccount) {
             throw new Exception(
-                "Selected payment method is unavailable."
+                "Selected payment method is no longer available. Please refresh the page."
             );
         }
 
+        $provider = $selectedAccount["provider"];
+
+        // ====================================
         // SCREENSHOT VALIDATION
+        // ====================================
+
         if (
             !isset($_FILES["payment_screenshot"]) ||
             $_FILES["payment_screenshot"]["error"] !== UPLOAD_ERR_OK
@@ -394,7 +450,10 @@ if (
             );
         }
 
+        // ====================================
         // CREATE UPLOAD DIRECTORY
+        // ====================================
+
         $uploadDirectory = __DIR__ .
             "/../uploads/payment_screenshots/";
 
@@ -421,7 +480,10 @@ if (
         $relativePath =
             "uploads/payment_screenshots/" . $fileName;
 
+        // ====================================
         // DATABASE TRANSACTION
+        // ====================================
+
         $conn->begin_transaction();
         $transactionStarted = true;
 
@@ -492,7 +554,10 @@ if (
 
         $numberStmt->close();
 
+        // ====================================
         // INSERT ORDER
+        // ====================================
+
         $orderStmt = $conn->prepare("
             INSERT INTO orders (
                 branch_id,
@@ -527,7 +592,10 @@ if (
 
         $orderStmt->close();
 
+        // ====================================
         // INSERT ORDER ITEMS
+        // ====================================
+
         $itemStmt = $conn->prepare("
             INSERT INTO order_items (
                 order_id,
@@ -559,7 +627,10 @@ if (
 
         $itemStmt->close();
 
+        // ====================================
         // SAVE SCREENSHOT
+        // ====================================
+
         if (
             !move_uploaded_file(
                 $file["tmp_name"],
@@ -571,7 +642,10 @@ if (
             );
         }
 
+        // ====================================
         // INSERT PAYMENT
+        // ====================================
+
         $idempotencyKey = bin2hex(random_bytes(32));
 
         $paymentStmt = $conn->prepare("
@@ -604,7 +678,10 @@ if (
 
         $paymentStmt->close();
 
+        // ====================================
         // LINK PAYMENT TO ORDER
+        // ====================================
+
         $linkStmt = $conn->prepare("
             INSERT INTO payment_orders (
                 branch_id,
@@ -630,6 +707,8 @@ if (
 
         // ====================================
         // SEND NOTIFICATION TO COUNTER
+        // KEEP NOTIFICATION
+        // NO SOUND CODE HERE
         // ====================================
 
         $notificationTitle = "New Order - Payment Verification Required";
@@ -662,12 +741,6 @@ if (
               AND bu.role_id = 3
         ");
 
-        if (!$notificationStmt) {
-            throw new Exception(
-                "Unable to prepare Counter notification."
-            );
-        }
-
         $notificationStmt->bind_param(
             "issi",
             $branchId,
@@ -676,17 +749,13 @@ if (
             $branchId
         );
 
-        if (!$notificationStmt->execute()) {
-            $notificationStmt->close();
-
-            throw new Exception(
-                "Unable to send new order notification to Counter."
-            );
-        }
-
+        $notificationStmt->execute();
         $notificationStmt->close();
 
+        // ====================================
         // CLEAR ONLY THIS CUSTOMER'S CART
+        // ====================================
+
         $deleteCartStmt = $conn->prepare("
             DELETE FROM customer_cart_items
             WHERE branch_id = ?
@@ -704,7 +773,10 @@ if (
         $deleteCartStmt->execute();
         $deleteCartStmt->close();
 
+        // ====================================
         // COMMIT TRANSACTION
+        // ====================================
+
         $conn->commit();
         $transactionStarted = false;
 
@@ -741,7 +813,7 @@ if (
 }
 
 // ============================================
-// 8. HTML OUTPUT
+// 9. HTML OUTPUT
 // ============================================
 
 function h($value)
@@ -834,19 +906,50 @@ th, td {
     background: #f8fafc;
 }
 
+.payment-option:has(input:checked) {
+    border-color: #15803d;
+    background: #f0fdf4;
+}
+
 .qr-box {
     text-align: center;
     padding: 20px;
     margin: 15px 0;
     background: #f8fafc;
+    border: 1px solid #e5e7eb;
     border-radius: 10px;
+    min-height: 100px;
 }
 
 .qr-box img {
-    width: 230px;
+    display: block;
+    width: 250px;
     max-width: 100%;
     height: auto;
+    max-height: 350px;
     object-fit: contain;
+    margin: 15px auto;
+    border-radius: 8px;
+}
+
+.account-name {
+    font-size: 18px;
+    font-weight: bold;
+    margin: 5px 0;
+}
+
+.account-number {
+    font-size: 17px;
+    color: #15803d;
+    font-weight: bold;
+    margin: 8px 0;
+    word-break: break-word;
+}
+
+.payment-provider {
+    color: #475569;
+    font-size: 14px;
+    margin-bottom: 12px;
 }
 
 input[type="file"] {
@@ -961,7 +1064,7 @@ button:hover {
 
         <p>
             <strong>Payment Method:</strong>
-            <?= h($successOrder["provider"]) ?>
+            <?= h(paymentMethodLabel($successOrder["provider"])) ?>
         </p>
 
         <div class="notice">
@@ -1056,25 +1159,32 @@ button:hover {
 
                 <h3>1. Select Payment Method</h3>
 
-                <?php foreach ($paymentAccounts as $provider => $account): ?>
+                <?php foreach ($paymentAccounts as $accountId => $account): ?>
 
                     <label class="payment-option">
 
                         <input
                             type="radio"
-                            name="payment_method"
-                            value="<?= h($provider) ?>"
+                            name="payment_account_id"
+                            value="<?= h($accountId) ?>"
                             required
+                            <?= $accountId === array_key_first($paymentAccounts) ? "checked" : "" ?>
                         >
 
-                        <?= $provider === "KBZPAY" ? "KPay" : "WavePay" ?>
+                        <strong>
+                            <?= h(paymentMethodLabel($account["provider"])) ?>
+                        </strong>
+
+                        <?php if (!empty($account["merchant_name"])): ?>
+                            - <?= h($account["merchant_name"]) ?>
+                        <?php endif; ?>
 
                     </label>
 
                 <?php endforeach; ?>
 
                 <div class="qr-box" id="qrBox">
-                    Please select a payment method to see its QR Code.
+                    Loading payment information...
                 </div>
 
                 <h3>2. Upload Payment Screenshot</h3>
@@ -1159,52 +1269,105 @@ function escapeHtml(value) {
 
 }
 
+function showPaymentAccount(accountId) {
+
+    if (!qrBox) {
+        return;
+    }
+
+    const account = paymentAccounts[accountId];
+
+    if (!account) {
+        qrBox.textContent = "Payment account not found.";
+        return;
+    }
+
+    let html = "";
+
+    const provider = String(account.provider || "");
+
+    let providerLabel = provider;
+
+    if (provider.toUpperCase() === "KBZPAY") {
+        providerLabel = "KPay";
+    } else if (provider.toUpperCase() === "WAVEPAY") {
+        providerLabel = "WavePay";
+    }
+
+    html += '<div class="payment-provider">' +
+        escapeHtml(providerLabel) +
+        '</div>';
+
+    if (account.merchant_name) {
+
+        html += '<div class="account-name">' +
+            escapeHtml(account.merchant_name) +
+            '</div>';
+
+    }
+
+    if (account.merchant_account) {
+
+        html += '<div class="account-number">' +
+            escapeHtml(account.merchant_account) +
+            '</div>';
+
+    }
+
+    if (account.merchant_qr_image) {
+
+        let imagePath = String(account.merchant_qr_image).trim();
+
+        // Support relative paths stored in the database.
+        if (!/^https?:\/\//i.test(imagePath)) {
+
+            imagePath = "../" +
+                imagePath.replace(/^\/+/, "");
+
+        }
+
+        html += '<img src="' +
+            escapeHtml(imagePath) +
+            '" alt="Payment QR Code" ' +
+            'onerror="this.style.display=\'none\'; this.nextElementSibling.style.display=\'block\';">';
+
+        html += '<p style="display:none;color:#b91c1c;">' +
+            'QR image could not be loaded. Please contact the counter.' +
+            '</p>';
+
+    } else {
+
+        html += '<p style="color:#b91c1c;">' +
+            'Payment QR image is not configured.' +
+            '</p>';
+
+    }
+
+    qrBox.innerHTML = html;
+
+}
+
+// Change payment account
 document.querySelectorAll(
-    'input[name="payment_method"]'
+    'input[name="payment_account_id"]'
 ).forEach(function(radio) {
 
     radio.addEventListener("change", function() {
 
-        const account = paymentAccounts[this.value];
-
-        if (!account || !qrBox) {
-            return;
-        }
-
-        let html = "";
-
-        if (account.merchant_name) {
-            html += "<p><strong>" +
-                escapeHtml(account.merchant_name) +
-                "</strong></p>";
-        }
-
-        if (account.merchant_account) {
-            html += "<p>" +
-                escapeHtml(account.merchant_account) +
-                "</p>";
-        }
-
-        if (account.merchant_qr_image) {
-
-            const imagePath = "../" +
-                String(account.merchant_qr_image).replace(/^\/+/, "");
-
-            html += '<img src="' +
-                escapeHtml(imagePath) +
-                '" alt="Payment QR Code">';
-
-        } else {
-
-            html += "<p>Payment QR image is not configured.</p>";
-
-        }
-
-        qrBox.innerHTML = html;
+        showPaymentAccount(this.value);
 
     });
 
 });
+
+// Show first selected payment account immediately
+const selectedPayment = document.querySelector(
+    'input[name="payment_account_id"]:checked'
+);
+
+if (selectedPayment) {
+    showPaymentAccount(selectedPayment.value);
+}
 
 </script>
 
