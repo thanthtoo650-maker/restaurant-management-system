@@ -492,10 +492,7 @@ body {
             Payment Management
         </a>
 
-        <a href="#reports" class="nav-link">
-            <span class="nav-icon">▥</span>
-            Reports
-        </a>
+        
 
         <div class="menu-label">ACCOUNT</div>
            <a href="profile.php" class="nav-link">
@@ -643,7 +640,7 @@ body {
             </section>
 
             <div class="footer">
-                Restaurant Management System © 2026
+                Qr_Based_Restaurant_Ordering_System
             </div>
 
         </div>
