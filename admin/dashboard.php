@@ -536,7 +536,7 @@ body {
 
             <section class="welcome">
                 <h1>Welcome, <?= e($adminName) ?>!</h1>
-                <p>Restaurant Management System | Single Restaurant</p>
+                <p>Qr_Based_Restaurant_Ordering_System</p>
             </section>
 
             <h2 class="section-title">Dashboard Overview</h2>
