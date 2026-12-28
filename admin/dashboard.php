@@ -502,6 +502,10 @@ body {
         </a>
 
         <div class="menu-label">ACCOUNT</div>
+           <a href="profile.php" class="nav-link">
+             <span class="nav-icon">👤</span>
+                             My Profile
+           </a>
 
         <a href="../auth/logout.php" class="nav-link">
             <span class="nav-icon">⇥</span>
