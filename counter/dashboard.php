@@ -1143,45 +1143,10 @@ body {
         <?php endif; ?>
     </section>
 
-    <div class="info">
-        <h3>Counter Information</h3>
-
-        <p>
-            Counter staff will verify customer payment screenshots
-            before releasing orders to the Kitchen.
-        </p>
-
-        <p>
-            Rejected orders will remain in the system.
-            Customers can resubmit according to the rejection reason.
-        </p>
-
-        <p>
-            Extra amounts must be returned to customers and marked
-            as collected by Counter staff.
-        </p>
-
-        <p>
-            A Table Session can only be closed after the customer
-            reports Table Finished and the Waiter notifies Counter.
-        </p>
-
-        <p>
-            Kitchen orders that have already entered the Kitchen
-            will continue processing even after the Table Session closes.
-        </p>
-
-        <a href="dashboard.php" class="refresh">Refresh Dashboard</a>
-    </div>
-
 </main>
 
 <script>
-// ============================================
-// NOTIFICATION SOUND
-// Only new notifications trigger sound.
-// Pending payment count changes do NOT trigger sound.
-// ============================================
+
 
 let soundEnabled = false;
 let audioContext = null;
