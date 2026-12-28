@@ -486,11 +486,7 @@ body {
             Table & QR Management
         </a>
 
-        <a href="#order-management" class="nav-link">
-            <span class="nav-icon">🧾</span>
-            Order Management
-        </a>
-
+        
         <a href="payment_management.php" class="nav-link">
             <span class="nav-icon">💳</span>
             Payment Management
@@ -520,7 +516,7 @@ body {
         <header class="topbar">
 
             <div class="topbar-title">
-                Restaurant Management / Dashboard
+                Qr_Based_Restaurant_Ordering_System / Dashboard
             </div>
 
             <div class="admin-info">
@@ -628,33 +624,21 @@ body {
                     <span class="module-arrow">Manage Categories →</span>
                 </a>
 
-                <a href="#table-management" class="module-card">
+                <a href="tables/index.php" class="module-card">
                     <div class="module-icon">🪑</div>
                     <h3>Table & QR Management</h3>
                     <p>Manage restaurant tables and individual QR codes.</p>
                     <span class="module-arrow">Manage Tables →</span>
                 </a>
 
-                <a href="#order-management" class="module-card">
-                    <div class="module-icon">🧾</div>
-                    <h3>Order Management</h3>
-                    <p>View and manage customer orders.</p>
-                    <span class="module-arrow">Manage Orders →</span>
-                </a>
-
-                <a href="#payment-management" class="module-card">
+                <a href="payment_management.php" class="module-card">
                     <div class="module-icon">💳</div>
                     <h3>Payment Management</h3>
                     <p>Manage payments and payment verification.</p>
                     <span class="module-arrow">Manage Payments →</span>
                 </a>
 
-                <a href="#reports" class="module-card">
-                    <div class="module-icon">📊</div>
-                    <h3>Sales Reports</h3>
-                    <p>View restaurant sales and order reports.</p>
-                    <span class="module-arrow">View Reports →</span>
-                </a>
+                
 
             </section>
 
