@@ -1448,8 +1448,7 @@ a { -webkit-tap-highlight-color: transparent; }
                 <?php if ($tableFinishedStatus === null): ?>
 
                     <p>
-                        Finished your meal? Let our waiter know when
-                        your table is ready for cleaning.
+                        Tableမှထွက်ခွာလျှင်Table Finishကိုနှိပ်ပေးခဲ့ပါ
                     </p>
 
                 <?php elseif ($tableFinishedStatus === "PENDING"): ?>
