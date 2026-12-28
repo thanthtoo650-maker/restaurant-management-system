@@ -2,8 +2,6 @@
 session_start();
 require_once "../config/database.php";
 
-date_default_timezone_set("Asia/Yangon");
-
 if (!isset($_SESSION["user_id"])) {
     header("Location: ../auth/login.php");
     exit;
@@ -21,17 +19,41 @@ function e($value) {
     return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
 }
 
-/* =========================================
-   WAITER TABLE RANGE VALIDATION
-========================================= */
+// Get staff roles
+$roleQuery = $conn->query("
+    SELECT id, role_name
+    FROM roles
+    WHERE role_name IN ('COUNTER', 'KITCHEN', 'WAITER')
+    ORDER BY id ASC
+");
 
+// Get restaurant tables in numeric order
+$tableQuery = $conn->prepare("
+    SELECT id, table_number
+    FROM restaurant_tables
+    WHERE branch_id = ?
+    ORDER BY CAST(table_number AS UNSIGNED) ASC, id ASC
+");
+$tableQuery->bind_param("i", $branch_id);
+$tableQuery->execute();
+$tableResult = $tableQuery->get_result();
+
+$tables = [];
+while ($table = $tableResult->fetch_assoc()) {
+    $tables[] = $table;
+}
+$tableQuery->close();
+
+// Validate table range and detect overlapping assignments
 function validateWaiterRange($conn, $branch_id, $waiter_id, $start_id, $end_id) {
+
     $stmt = $conn->prepare("
         SELECT id, table_number
         FROM restaurant_tables
         WHERE branch_id = ?
           AND id IN (?, ?)
     ");
+
     $stmt->bind_param("iii", $branch_id, $start_id, $end_id);
     $stmt->execute();
 
@@ -41,6 +63,7 @@ function validateWaiterRange($conn, $branch_id, $waiter_id, $start_id, $end_id) 
     while ($row = $result->fetch_assoc()) {
         $selected[(int)$row["id"]] = (int)$row["table_number"];
     }
+
     $stmt->close();
 
     if (!isset($selected[$start_id]) || !isset($selected[$end_id])) {
@@ -54,6 +77,7 @@ function validateWaiterRange($conn, $branch_id, $waiter_id, $start_id, $end_id) 
         return "Start Table သည် End Table ထက် မကြီးရပါ။";
     }
 
+    // Check overlapping range with other active waiters
     $overlap = $conn->prepare("
         SELECT wa.id
         FROM waiter_assignments wa
@@ -78,8 +102,8 @@ function validateWaiterRange($conn, $branch_id, $waiter_id, $start_id, $end_id) 
         $end_number,
         $start_number
     );
-    $overlap->execute();
 
+    $overlap->execute();
     $hasOverlap = $overlap->get_result()->num_rows > 0;
     $overlap->close();
 
@@ -90,141 +114,12 @@ function validateWaiterRange($conn, $branch_id, $waiter_id, $start_id, $end_id) 
     return "";
 }
 
-/* =========================================
-   UPDATE STAFF ACCOUNT
-========================================= */
-
+// POST actions
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $action = $_POST["action"] ?? "";
+    $action = $_POST["action"] ?? "create_staff";
 
-    if ($action === "update_staff") {
-
-        $staff_id = (int)($_POST["staff_id"] ?? 0);
-        $name = trim($_POST["name"] ?? "");
-        $email = trim($_POST["email"] ?? "");
-        $password = $_POST["password"] ?? "";
-        $confirm_password = $_POST["confirm_password"] ?? "";
-
-        if ($staff_id <= 0 || $name === "" || $email === "") {
-            $error = "Name နှင့် Email ကို ဖြည့်ပေးပါ။";
-
-        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $error = "Email address မမှန်ကန်ပါ။";
-
-        } elseif ($password !== "" && strlen($password) < 8) {
-            $error = "Password အနည်းဆုံး 8 characters ရှိရပါမယ်။";
-
-        } elseif ($password !== "" && $password !== $confirm_password) {
-            $error = "Password နှစ်ခု မတူညီပါ။";
-
-        } else {
-
-            $checkStaff = $conn->prepare("
-                SELECT u.id
-                FROM users u
-                INNER JOIN user_roles ur ON ur.user_id = u.id
-                INNER JOIN roles r ON r.id = ur.role_id
-                INNER JOIN branch_users bu
-                    ON bu.user_id = u.id
-                   AND bu.branch_id = ?
-                   AND bu.role_id = r.id
-                WHERE u.id = ?
-                  AND r.role_name IN ('COUNTER', 'KITCHEN', 'WAITER')
-                LIMIT 1
-            ");
-
-            $checkStaff->bind_param("ii", $branch_id, $staff_id);
-            $checkStaff->execute();
-
-            $validStaff = $checkStaff->get_result()->num_rows > 0;
-            $checkStaff->close();
-
-            if (!$validStaff) {
-                $error = "Staff account မတွေ့ပါ။";
-
-            } else {
-
-                $checkEmail = $conn->prepare("
-                    SELECT id
-                    FROM users
-                    WHERE email = ?
-                      AND id <> ?
-                    LIMIT 1
-                ");
-
-                $checkEmail->bind_param("si", $email, $staff_id);
-                $checkEmail->execute();
-
-                $duplicate = $checkEmail->get_result()->num_rows > 0;
-                $checkEmail->close();
-
-                if ($duplicate) {
-                    $error = "ဒီ Email ကို အခြား Account မှာ အသုံးပြုထားပြီးပါပြီ။";
-
-                } else {
-
-                    try {
-
-                        if ($password !== "") {
-
-                            $hashedPassword = password_hash(
-                                $password,
-                                PASSWORD_DEFAULT
-                            );
-
-                            $update = $conn->prepare("
-                                UPDATE users
-                                SET name = ?,
-                                    email = ?,
-                                    password = ?
-                                WHERE id = ?
-                            ");
-
-                            $update->bind_param(
-                                "sssi",
-                                $name,
-                                $email,
-                                $hashedPassword,
-                                $staff_id
-                            );
-
-                        } else {
-
-                            $update = $conn->prepare("
-                                UPDATE users
-                                SET name = ?,
-                                    email = ?
-                                WHERE id = ?
-                            ");
-
-                            $update->bind_param(
-                                "ssi",
-                                $name,
-                                $email,
-                                $staff_id
-                            );
-                        }
-
-                        $update->execute();
-                        $update->close();
-
-                        header("Location: staff.php?edit_success=1");
-                        exit;
-
-                    } catch (Throwable $e) {
-                        error_log("[STAFF_UPDATE_ERROR] " . $e->getMessage());
-                        $error = "Staff account ပြင်ဆင်၍မရပါ။ Railway Logs ကိုစစ်ဆေးပါ။";
-                    }
-                }
-            }
-        }
-    }
-
-    /* =========================================
-       CREATE STAFF ACCOUNT
-    ========================================= */
-
+    // CREATE STAFF ACCOUNT
     if ($action === "create_staff") {
 
         $name = trim($_POST["name"] ?? "");
@@ -255,7 +150,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $checkRole->bind_param("i", $role_id);
             $checkRole->execute();
-
             $roleData = $checkRole->get_result()->fetch_assoc();
             $checkRole->close();
 
@@ -270,7 +164,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                     if ($start_table_id <= 0 || $end_table_id <= 0) {
                         $error = "Waiter အတွက် Table Range ကို ရွေးပေးပါ။";
-
                     } else {
                         $rangeError = validateWaiterRange(
                             $conn,
@@ -313,6 +206,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             PASSWORD_DEFAULT
                         );
 
+                        // Insert user
                         $insertUser = $conn->prepare("
                             INSERT INTO users
                             (name, email, password, status)
@@ -326,19 +220,28 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             $hashedPassword
                         );
 
-                        $insertUser->execute();
+                        if (!$insertUser->execute()) {
+                            throw new Exception("User creation failed.");
+                        }
+
                         $newUserId = $conn->insert_id;
                         $insertUser->close();
 
+                        // Assign role
                         $insertRole = $conn->prepare("
                             INSERT INTO user_roles (user_id, role_id)
                             VALUES (?, ?)
                         ");
 
                         $insertRole->bind_param("ii", $newUserId, $role_id);
-                        $insertRole->execute();
+
+                        if (!$insertRole->execute()) {
+                            throw new Exception("Role assignment failed.");
+                        }
+
                         $insertRole->close();
 
+                        // Assign branch
                         $insertBranch = $conn->prepare("
                             INSERT INTO branch_users
                             (branch_id, user_id, role_id)
@@ -352,9 +255,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             $role_id
                         );
 
-                        $insertBranch->execute();
+                        if (!$insertBranch->execute()) {
+                            throw new Exception("Branch assignment failed.");
+                        }
+
                         $insertBranch->close();
 
+                        // Assign table range if role is WAITER
                         if ($role_name === "WAITER") {
 
                             $insertAssignment = $conn->prepare("
@@ -377,7 +284,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                                 $end_table_id
                             );
 
-                            $insertAssignment->execute();
+                            if (!$insertAssignment->execute()) {
+                                throw new Exception("Waiter assignment failed.");
+                            }
+
                             $insertAssignment->close();
                         }
 
@@ -386,22 +296,37 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         header("Location: staff.php?success=1");
                         exit;
 
-                    } catch (Throwable $e) {
+} catch (Throwable $e) {
 
-                        $conn->rollback();
-                        error_log("[STAFF_CREATE_ERROR] " . $e->getMessage());
+    // Write the real database error to Railway logs
+    error_log(
+        "[STAFF_CREATE_ERROR] " . $e->getMessage()
+    );
 
-                        $error = "Unable to create staff account. Please check Railway Logs.";
-                    }
+    try {
+        $conn->rollback();
+    } catch (Throwable $rollbackError) {
+        error_log(
+            "[STAFF_ROLLBACK_ERROR] " . $rollbackError->getMessage()
+        );
+    }
+
+    // Keep the public-facing message generic
+    $error = "Unable to create staff account. Please check Railway Logs.";
+}
+
+                    // } catch (Throwable $e) {
+
+                    //     $conn->rollback();
+
+                    //     $error = "Unable to create staff account. Please check the database.";
+                    // }
                 }
             }
         }
     }
 
-    /* =========================================
-       SAVE WAITER ASSIGNMENT
-    ========================================= */
-
+    // UPDATE EXISTING WAITER ASSIGNMENT
     if ($action === "save_assignment") {
 
         $waiter_id = (int)($_POST["waiter_id"] ?? 0);
@@ -409,10 +334,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $end_table_id = (int)($_POST["end_table_id"] ?? 0);
 
         if ($waiter_id <= 0 || $start_table_id <= 0 || $end_table_id <= 0) {
+
             $error = "Waiter နှင့် Table Range ကို အပြည့်အစုံရွေးပါ။";
 
         } else {
 
+            // Confirm selected user is an active Waiter
             $checkWaiter = $conn->prepare("
                 SELECT u.id
                 FROM users u
@@ -435,6 +362,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $checkWaiter->close();
 
             if (!$validWaiter) {
+
                 $error = "ရွေးချယ်ထားသော Waiter Account မမှန်ကန်ပါ။";
 
             } else {
@@ -448,6 +376,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 );
 
                 if ($rangeError !== "") {
+
                     $error = $rangeError;
 
                 } else {
@@ -456,6 +385,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                     try {
 
+                        // Update the existing active assignment.
                         $findAssignment = $conn->prepare("
                             SELECT id
                             FROM waiter_assignments
@@ -474,7 +404,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         );
 
                         $findAssignment->execute();
-
                         $assignment = $findAssignment->get_result()->fetch_assoc();
                         $findAssignment->close();
 
@@ -498,7 +427,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                                 $branch_id
                             );
 
-                            $update->execute();
+                            if (!$update->execute()) {
+                                throw new Exception("Assignment update failed.");
+                            }
+
                             $update->close();
 
                         } else {
@@ -523,7 +455,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                                 $end_table_id
                             );
 
-                            $insert->execute();
+                            if (!$insert->execute()) {
+                                throw new Exception("Assignment insert failed.");
+                            }
+
                             $insert->close();
                         }
 
@@ -535,8 +470,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     } catch (Throwable $e) {
 
                         $conn->rollback();
-                        error_log("[ASSIGNMENT_UPDATE_ERROR] " . $e->getMessage());
-
                         $error = "Unable to update waiter assignment.";
                     }
                 }
@@ -545,99 +478,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 
-/* =========================================
-   SUCCESS MESSAGES
-========================================= */
-
 if (isset($_GET["success"])) {
     $message = "Staff account created successfully!";
-}
-
-if (isset($_GET["edit_success"])) {
-    $message = "Staff account updated successfully!";
 }
 
 if (isset($_GET["assignment_success"])) {
     $message = "Waiter Table Assignment updated successfully!";
 }
 
-/* =========================================
-   EDIT STAFF DATA
-========================================= */
-
-$editStaff = null;
-$edit_id = (int)($_GET["edit"] ?? 0);
-
-if ($edit_id > 0) {
-
-    $editQuery = $conn->prepare("
-        SELECT
-            u.id,
-            u.name,
-            u.email,
-            r.role_name
-        FROM users u
-        INNER JOIN user_roles ur ON ur.user_id = u.id
-        INNER JOIN roles r ON r.id = ur.role_id
-        INNER JOIN branch_users bu
-            ON bu.user_id = u.id
-           AND bu.branch_id = ?
-           AND bu.role_id = r.id
-        WHERE u.id = ?
-          AND r.role_name IN ('COUNTER', 'KITCHEN', 'WAITER')
-        LIMIT 1
-    ");
-
-    $editQuery->bind_param("ii", $branch_id, $edit_id);
-    $editQuery->execute();
-
-    $editStaff = $editQuery->get_result()->fetch_assoc();
-    $editQuery->close();
-
-    if (!$editStaff) {
-        $error = "Staff account မတွေ့ပါ။";
-    }
-}
-
-/* =========================================
-   LOAD ROLES AND TABLES
-========================================= */
-
-$roleQuery = $conn->query("
-    SELECT id, role_name
-    FROM roles
-    WHERE role_name IN ('COUNTER', 'KITCHEN', 'WAITER')
-    ORDER BY id ASC
-");
-
-$tableQuery = $conn->prepare("
-    SELECT id, table_number
-    FROM restaurant_tables
-    WHERE branch_id = ?
-    ORDER BY CAST(table_number AS UNSIGNED) ASC, id ASC
-");
-
-$tableQuery->bind_param("i", $branch_id);
-$tableQuery->execute();
-
-$tableResult = $tableQuery->get_result();
-$tables = [];
-
-while ($table = $tableResult->fetch_assoc()) {
-    $tables[] = $table;
-}
-
-$tableQuery->close();
-
-/* =========================================
-   STAFF DIRECTORY
-========================================= */
-
+// Search
 $search = trim($_GET["search"] ?? "");
 $searchLike = "%" . $search . "%";
 
 $staffQuery = $conn->prepare("
-    SELECT DISTINCT
+    SELECT
         u.id,
         u.name,
         u.email,
@@ -646,18 +500,13 @@ $staffQuery = $conn->prepare("
     FROM users u
     INNER JOIN user_roles ur ON u.id = ur.user_id
     INNER JOIN roles r ON ur.role_id = r.id
-    INNER JOIN branch_users bu
-        ON bu.user_id = u.id
-       AND bu.branch_id = ?
-       AND bu.role_id = r.id
     WHERE r.role_name IN ('COUNTER', 'KITCHEN', 'WAITER')
       AND (u.name LIKE ? OR u.email LIKE ?)
     ORDER BY u.id DESC
 ");
 
-$staffQuery->bind_param("iss", $branch_id, $searchLike, $searchLike);
+$staffQuery->bind_param("ss", $searchLike, $searchLike);
 $staffQuery->execute();
-
 $staffResult = $staffQuery->get_result();
 
 $staffRows = [];
@@ -674,10 +523,7 @@ while ($row = $staffResult->fetch_assoc()) {
 $staffCount = count($staffRows);
 $staffQuery->close();
 
-/* =========================================
-   WAITER ASSIGNMENTS
-========================================= */
-
+// Get active waiter assignments in numeric table order
 $assignmentQuery = $conn->prepare("
     SELECT
         wa.id AS assignment_id,
@@ -703,8 +549,8 @@ $assignmentQuery = $conn->prepare("
 
 $assignmentQuery->bind_param("i", $branch_id);
 $assignmentQuery->execute();
-
 $assignmentResult = $assignmentQuery->get_result();
+
 $assignments = [];
 
 while ($row = $assignmentResult->fetch_assoc()) {
@@ -712,10 +558,38 @@ while ($row = $assignmentResult->fetch_assoc()) {
 }
 
 $assignmentQuery->close();
+
+// Active Waiter list for assignment editor
+$waiterQuery = $conn->prepare("
+    SELECT DISTINCT u.id, u.name
+    FROM users u
+    INNER JOIN user_roles ur ON ur.user_id = u.id
+    INNER JOIN roles r ON r.id = ur.role_id
+    INNER JOIN branch_users bu
+        ON bu.user_id = u.id
+       AND bu.branch_id = ?
+       AND bu.role_id = r.id
+    WHERE r.role_name = 'WAITER'
+      AND u.status = 'ACTIVE'
+    ORDER BY u.name ASC
+");
+
+$waiterQuery->bind_param("i", $branch_id);
+$waiterQuery->execute();
+$waiterResult = $waiterQuery->get_result();
+
+$waiters = [];
+
+while ($row = $waiterResult->fetch_assoc()) {
+    $waiters[] = $row;
+}
+
+$waiterQuery->close();
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -793,6 +667,7 @@ body {
     text-decoration: none;
     color: #c4cede;
     font-size: 14px;
+    transition: .2s;
 }
 
 .nav-link:hover,
@@ -901,16 +776,12 @@ body {
     margin-bottom: 26px;
 }
 
-.summary-card,
-.panel {
-    background: white;
-    border: 1px solid #e9edf4;
-    border-radius: 13px;
-    box-shadow: 0 3px 12px rgba(20,40,80,.035);
-}
-
 .summary-card {
+    background: white;
     padding: 22px;
+    border-radius: 13px;
+    border: 1px solid #e9edf4;
+    box-shadow: 0 3px 12px rgba(20,40,80,.035);
 }
 
 .summary-top {
@@ -959,8 +830,12 @@ body {
 }
 
 .panel {
+    background: white;
+    border: 1px solid #e9edf4;
+    border-radius: 13px;
     padding: 26px;
     margin-bottom: 24px;
+    box-shadow: 0 3px 12px rgba(20,40,80,.035);
 }
 
 .panel-heading {
@@ -1013,8 +888,7 @@ body {
     box-shadow: 0 0 0 3px rgba(82,120,213,.10);
 }
 
-.form-group.full,
-.waiter-range {
+.form-group.full {
     grid-column: 1 / -1;
 }
 
@@ -1022,7 +896,6 @@ body {
     margin-top: 22px;
     display: flex;
     justify-content: flex-end;
-    gap: 10px;
 }
 
 .primary-btn {
@@ -1034,45 +907,10 @@ body {
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
-    text-decoration: none;
 }
 
 .primary-btn:hover {
     background: #244483;
-}
-
-.cancel-btn {
-    background: #eef1f6;
-    color: #475569;
-    border-radius: 8px;
-    padding: 13px 20px;
-    text-decoration: none;
-    font-size: 13px;
-}
-
-.waiter-range {
-    display: none;
-    background: #f4f7ff;
-    border: 1px solid #dce5fa;
-    border-radius: 10px;
-    padding: 18px;
-}
-
-.waiter-range.show {
-    display: block;
-}
-
-.range-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 15px;
-}
-
-.range-help {
-    color: #64748b;
-    font-size: 12px;
-    margin-top: 10px;
-    line-height: 1.6;
 }
 
 .table-toolbar {
@@ -1105,7 +943,7 @@ body {
 table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 700px;
+    min-width: 650px;
 }
 
 thead {
@@ -1176,24 +1014,42 @@ td {
     margin-right: 7px;
 }
 
-.edit-btn {
-    display: inline-block;
-    background: #edf2ff;
-    color: #3156a3;
-    text-decoration: none;
-    padding: 8px 13px;
-    border-radius: 7px;
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.edit-btn:hover {
-    background: #dce6ff;
-}
-
 .count-label {
     color: #8290a4;
     font-size: 12px;
+}
+
+.footer {
+    text-align: center;
+    color: #a0aabc;
+    font-size: 11px;
+    padding: 15px;
+}
+
+.waiter-range {
+    display: none;
+    grid-column: 1 / -1;
+    background: #f4f7ff;
+    border: 1px solid #dce5fa;
+    border-radius: 10px;
+    padding: 18px;
+}
+
+.waiter-range.show {
+    display: block;
+}
+
+.range-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+}
+
+.range-help {
+    color: #64748b;
+    font-size: 12px;
+    margin-top: 10px;
+    line-height: 1.6;
 }
 
 .assignment-form {
@@ -1228,13 +1084,6 @@ td {
     text-align: center;
     padding: 35px;
     color: #8290a4;
-}
-
-.footer {
-    text-align: center;
-    color: #a0aabc;
-    font-size: 11px;
-    padding: 15px;
 }
 
 @media(max-width: 900px) {
@@ -1414,90 +1263,7 @@ td {
 
 </section>
 
-<!-- EDIT STAFF ACCOUNT -->
-
-<?php if ($editStaff): ?>
-
-<section class="panel">
-
-    <div class="panel-heading">
-        <div>
-            <h2>Edit Staff Account</h2>
-            <p>
-                <?= e($editStaff["role_name"]) ?> Account ကို ပြင်ဆင်ပါ။
-            </p>
-        </div>
-    </div>
-
-    <form method="POST">
-
-        <input type="hidden" name="action" value="update_staff">
-        <input type="hidden" name="staff_id" value="<?= (int)$editStaff["id"] ?>">
-
-        <div class="form-grid">
-
-            <div class="form-group">
-                <label>Staff Name</label>
-                <input
-                    type="text"
-                    name="name"
-                    value="<?= e($editStaff["name"]) ?>"
-                    required
-                >
-            </div>
-
-            <div class="form-group">
-                <label>Email Address</label>
-                <input
-                    type="email"
-                    name="email"
-                    value="<?= e($editStaff["email"]) ?>"
-                    required
-                >
-            </div>
-
-            <div class="form-group">
-                <label>New Password</label>
-                <input
-                    type="password"
-                    name="password"
-                    placeholder="မပြောင်းလိုပါက ဗလာထားပါ"
-                    minlength="8"
-                >
-            </div>
-
-            <div class="form-group">
-                <label>Confirm New Password</label>
-                <input
-                    type="password"
-                    name="confirm_password"
-                    placeholder="Password အသစ်ကို ထပ်ထည့်ပါ"
-                    minlength="8"
-                >
-            </div>
-
-        </div>
-
-        <div class="form-footer">
-
-            <a href="staff.php" class="cancel-btn">
-                Cancel
-            </a>
-
-            <button type="submit" class="primary-btn">
-                Save Changes
-            </button>
-
-        </div>
-
-    </form>
-
-</section>
-
-<?php endif; ?>
-
 <!-- CREATE STAFF -->
-
 <section class="panel">
 
     <div class="panel-heading">
@@ -1562,6 +1328,7 @@ td {
                 </select>
             </div>
 
+            <!-- Only visible for WAITER -->
             <div class="waiter-range" id="waiterRange">
 
                 <h3 style="font-size:15px;margin-bottom:12px;">
@@ -1622,7 +1389,6 @@ td {
 </section>
 
 <!-- WAITER ASSIGNMENT MANAGEMENT -->
-
 <section class="panel">
 
     <div class="panel-heading">
@@ -1748,7 +1514,6 @@ td {
 </section>
 
 <!-- STAFF DIRECTORY -->
-
 <section class="panel">
 
     <div class="panel-heading">
@@ -1790,7 +1555,6 @@ td {
                     <th>Email Address</th>
                     <th>Role</th>
                     <th>Status</th>
-                    <th>Action</th>
                 </tr>
             </thead>
 
@@ -1822,16 +1586,6 @@ td {
                             <?= e($staff["status"]) ?>
                         </td>
 
-                        <td>
-                            <!-- EDIT LINK: SAME FILE -->
-                            <a
-                                href="staff.php?edit=<?= (int)$staff["id"] ?>"
-                                class="edit-btn"
-                            >
-                                ✎ Edit
-                            </a>
-                        </td>
-
                     </tr>
 
                 <?php endforeach; ?>
@@ -1839,7 +1593,7 @@ td {
             <?php else: ?>
 
                 <tr>
-                    <td colspan="6" class="empty">
+                    <td colspan="5" class="empty">
                         No staff members found.
                     </td>
                 </tr>
@@ -1895,6 +1649,7 @@ function toggleWaiterRange() {
 }
 
 roleSelect.addEventListener("change", toggleWaiterRange);
+
 toggleWaiterRange();
 
 </script>
