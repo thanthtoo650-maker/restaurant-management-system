@@ -82,9 +82,6 @@ if (!$customer) {
 // 1.1 UPDATE CUSTOMER ACTIVITY
 // =====================================
 
-// Customer က menu page ကို ပြန်ဖွင့်တဲ့အခါ
-// နောက်ဆုံးအသုံးပြုချိန်ကို update လုပ်မယ်။
-
 $stmt = $conn->prepare("
     UPDATE customer_sessions
     SET last_activity_at = CURRENT_TIMESTAMP
@@ -167,9 +164,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             try {
 
-                // Lock table session.
-                // Cron နဲ့ Customer request တစ်ပြိုင်နက်ဖြစ်ရင်
-                // Duplicate CLEAN task မဖြစ်အောင် ကာကွယ်ပေးမယ်။
+                // Lock table session to prevent duplicate tasks
+                // when Cron and Customer request at the same time.
 
                 $stmt = $conn->prepare("
                     SELECT id, status
@@ -207,6 +203,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     WHERE branch_id = ?
                       AND table_session_id = ?
                       AND task_type = 'CLEAN'
+                    ORDER BY id DESC
                     LIMIT 1
                     FOR UPDATE
                 ");
@@ -221,103 +218,110 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $existingTask = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
+                // Existing task means staff has already been notified.
+                // Do not create another task or notification.
+
                 if ($existingTask) {
-                    throw new Exception(
-                        "Your table has already been reported as finished. Please wait for the staff."
+
+                    $conn->commit();
+
+                    $_SESSION["menu_message"] =
+                        "Staff has already been notified. Please wait for the waiter.";
+
+                } else {
+
+                    // Find assigned waiter
+
+                    $stmt = $conn->prepare("
+                        SELECT waiter_id
+                        FROM waiter_assignments
+                        WHERE branch_id = ?
+                          AND status = 1
+                          AND start_table_id <= ?
+                          AND end_table_id >= ?
+                        ORDER BY id DESC
+                        LIMIT 1
+                    ");
+
+                    $stmt->bind_param(
+                        "iii",
+                        $branchId,
+                        $tableId,
+                        $tableId
                     );
-                }
 
-                // Find assigned waiter
+                    $stmt->execute();
+                    $waiter = $stmt->get_result()->fetch_assoc();
+                    $stmt->close();
 
-                $stmt = $conn->prepare("
-                    SELECT waiter_id
-                    FROM waiter_assignments
-                    WHERE branch_id = ?
-                      AND status = 1
-                      AND start_table_id <= ?
-                      AND end_table_id >= ?
-                    ORDER BY id DESC
-                    LIMIT 1
-                ");
+                    if (!$waiter) {
+                        throw new Exception(
+                            "No waiter is assigned to this table. Please contact the counter."
+                        );
+                    }
 
-                $stmt->bind_param(
-                    "iii",
-                    $branchId,
-                    $tableId,
-                    $tableId
-                );
+                    $waiterId = (int)$waiter["waiter_id"];
 
-                $stmt->execute();
-                $waiter = $stmt->get_result()->fetch_assoc();
-                $stmt->close();
+                    // Create CLEAN task
 
-                if (!$waiter) {
-                    throw new Exception(
-                        "No waiter is assigned to this table. Please contact the counter."
+                    $stmt = $conn->prepare("
+                        INSERT INTO waiter_tasks (
+                            branch_id,
+                            table_session_id,
+                            waiter_id,
+                            task_type,
+                            status
+                        )
+                        VALUES (?, ?, ?, 'CLEAN', 'PENDING')
+                    ");
+
+                    $stmt->bind_param(
+                        "iii",
+                        $branchId,
+                        $tableSessionId,
+                        $waiterId
                     );
+
+                    $stmt->execute();
+                    $stmt->close();
+
+                    // Notify assigned waiter ONLY
+
+                    $tableNumber = (string)$table["table_number"];
+
+                    $notificationTitle = "Table Finished Request";
+
+                    $notificationMessage =
+                        "Table " . $tableNumber .
+                        " has been reported as finished by the customer. Please check the table.";
+
+                    $stmt = $conn->prepare("
+                        INSERT INTO notifications (
+                            branch_id,
+                            user_id,
+                            title,
+                            message,
+                            is_read
+                        )
+                        VALUES (?, ?, ?, ?, 0)
+                    ");
+
+                    $stmt->bind_param(
+                        "iiss",
+                        $branchId,
+                        $waiterId,
+                        $notificationTitle,
+                        $notificationMessage
+                    );
+
+                    $stmt->execute();
+                    $stmt->close();
+
+                    $conn->commit();
+
+                    $_SESSION["menu_message"] =
+                        "Your table finished request has been sent to the waiter.";
                 }
-
-                $waiterId = (int)$waiter["waiter_id"];
-
-                // Create CLEAN task
-
-                $stmt = $conn->prepare("
-                    INSERT INTO waiter_tasks (
-                        branch_id,
-                        table_session_id,
-                        waiter_id,
-                        task_type,
-                        status
-                    )
-                    VALUES (?, ?, ?, 'CLEAN', 'PENDING')
-                ");
-
-                $stmt->bind_param(
-                    "iii",
-                    $branchId,
-                    $tableSessionId,
-                    $waiterId
-                );
-
-                $stmt->execute();
-                $stmt->close();
-
-                // Notify assigned waiter ONLY
-
-                $tableNumber = (string)$table["table_number"];
-
-                $notificationTitle = "Table Finished Request";
-
-                $notificationMessage =
-                    "Table " . $tableNumber .
-                    " has been reported as finished by the customer. Please check the table.";
-
-                $stmt = $conn->prepare("
-                    INSERT INTO notifications (
-                        branch_id,
-                        user_id,
-                        title,
-                        message,
-                        is_read
-                    )
-                    VALUES (?, ?, ?, ?, 0)
-                ");
-
-                $stmt->bind_param(
-                    "iiss",
-                    $branchId,
-                    $waiterId,
-                    $notificationTitle,
-                    $notificationMessage
-                );
-
-                $stmt->execute();
-                $stmt->close();
-
-                $conn->commit();
-
-                $_SESSION["menu_message"] =
-                    "Your table finished request has been sent to the waiter.";
 
             } catch (Throwable $e) {
 
@@ -519,28 +523,68 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 // =====================================
 
 $tableFinishedStatus = null;
+$tableFinishedSource = "CUSTOMER";
+
+$tableNumber = (string)$table["table_number"];
+
+// Find latest CLEAN task and determine whether
+// the matching notification was generated by Cron.
 
 $stmt = $conn->prepare("
-    SELECT status
-    FROM waiter_tasks
-    WHERE branch_id = ?
-      AND table_session_id = ?
-      AND task_type = 'CLEAN'
+    SELECT
+        wt.id,
+        wt.status,
+        wt.waiter_id,
+        wt.created_at,
+
+        EXISTS (
+            SELECT 1
+            FROM notifications n
+            WHERE n.branch_id = wt.branch_id
+              AND n.user_id = wt.waiter_id
+              AND n.created_at BETWEEN
+                  DATE_SUB(wt.created_at, INTERVAL 2 MINUTE)
+                  AND
+                  DATE_ADD(wt.created_at, INTERVAL 2 MINUTE)
+              AND n.message LIKE CONCAT(
+                  '%Customer may have left Table ',
+                  ?,
+                  '%'
+              )
+        ) AS is_auto
+
+    FROM waiter_tasks wt
+
+    WHERE wt.branch_id = ?
+      AND wt.table_session_id = ?
+      AND wt.task_type = 'CLEAN'
+
+    ORDER BY wt.id DESC
     LIMIT 1
 ");
 
 $stmt->bind_param(
-    "ii",
+    "sii",
+    $tableNumber,
     $branchId,
     $tableSessionId
 );
 
 $stmt->execute();
+
 $finishedTask = $stmt->get_result()->fetch_assoc();
+
 $stmt->close();
 
 if ($finishedTask) {
+
     $tableFinishedStatus = $finishedTask["status"];
+
+    if ((int)$finishedTask["is_auto"] === 1) {
+        $tableFinishedSource = "AUTO";
+    } else {
+        $tableFinishedSource = "CUSTOMER";
+    }
 }
 
 // =====================================
@@ -992,6 +1036,7 @@ a { -webkit-tap-highlight-color: transparent; }
 }
 
 .finished-btn:hover { background: #71382e; }
+
 .finished-btn:disabled {
     background: #aaa39a;
     cursor: not-allowed;
@@ -1536,6 +1581,10 @@ a { -webkit-tap-highlight-color: transparent; }
 
     <?php endif; ?>
 
+    <!-- =====================================
+         TABLE FINISHED STATUS
+    ====================================== -->
+
     <section class="finished-box">
 
         <div class="finished-content">
@@ -1549,15 +1598,26 @@ a { -webkit-tap-highlight-color: transparent; }
                 <?php if ($tableFinishedStatus === null): ?>
 
                     <p>
-                        Tableမှထွက်ခွာလျှင်Table Finishကိုနှိပ်ပေးခဲ့ပါ
+                        Table မှ ထွက်ခွာတော့မယ်ဆိုရင် Table Finished ကိုနှိပ်ပေးပါ။
                     </p>
 
                 <?php elseif ($tableFinishedStatus === "PENDING"): ?>
 
-                    <p class="finished-pending">
-                        ✓ Your request has been sent to the waiter.
-                        Please wait for the staff.
-                    </p>
+                    <?php if ($tableFinishedSource === "AUTO"): ?>
+
+                        <p class="finished-pending">
+                            ✓ Staff has been notified automatically.
+                            The waiter will check your table. Please wait.
+                        </p>
+
+                    <?php else: ?>
+
+                        <p class="finished-pending">
+                            ✓ Your request has been sent to the waiter.
+                            Please wait for the staff.
+                        </p>
+
+                    <?php endif; ?>
 
                 <?php elseif ($tableFinishedStatus === "WAITING_COUNTER"): ?>
 
@@ -1611,9 +1671,19 @@ a { -webkit-tap-highlight-color: transparent; }
 
             <?php elseif ($tableFinishedStatus === "PENDING"): ?>
 
-                <button class="finished-btn" disabled>
-                    Request Sent
-                </button>
+                <?php if ($tableFinishedSource === "AUTO"): ?>
+
+                    <button class="finished-btn" disabled>
+                        Staff Notified
+                    </button>
+
+                <?php else: ?>
+
+                    <button class="finished-btn" disabled>
+                        Request Sent
+                    </button>
+
+                <?php endif; ?>
 
             <?php elseif ($tableFinishedStatus === "WAITING_COUNTER"): ?>
 
@@ -1970,7 +2040,6 @@ a { -webkit-tap-highlight-color: transparent; }
     let lastHeartbeat = 0;
     let heartbeatRunning = false;
 
-    // Heartbeat endpoint is in the same customer folder.
     const heartbeatUrl = "heartbeat.php";
 
     async function sendHeartbeat(force = false) {
@@ -1985,7 +2054,6 @@ a { -webkit-tap-highlight-color: transparent; }
 
         const now = Date.now();
 
-        // Avoid sending too many requests.
         if (!force && now - lastHeartbeat < 30000) {
             return;
         }
@@ -2014,7 +2082,7 @@ a { -webkit-tap-highlight-color: transparent; }
 
         } catch (error) {
 
-            // Network error ဖြစ်ပါက နောက် heartbeat မှာ ပြန်ကြိုးစားမယ်။
+            // Retry on next heartbeat.
 
         } finally {
 
@@ -2025,7 +2093,7 @@ a { -webkit-tap-highlight-color: transparent; }
     // First heartbeat after page loads.
     sendHeartbeat(true);
 
-    // Every 60 seconds while the page is visible.
+    // Every 60 seconds while page is visible.
     setInterval(function () {
         sendHeartbeat();
     }, 60000);
@@ -2039,7 +2107,7 @@ a { -webkit-tap-highlight-color: transparent; }
 
     });
 
-    // Record activity when customer interacts with the page.
+    // Record customer interaction.
     let interactionTimer = null;
 
     function recordInteraction() {
