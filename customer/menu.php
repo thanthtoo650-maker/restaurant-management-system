@@ -2,6 +2,8 @@
 session_start();
 require_once "../config/database.php";
 
+date_default_timezone_set("Asia/Yangon");
+
 $branchId = 1;
 
 // =====================================
@@ -15,7 +17,6 @@ function menuImageUrl($path) {
         return "../assets/images/no-image.png";
     }
 
-    // External image URL
     if (
         preg_match('/^https?:\/\//i', $path) ||
         strpos($path, 'data:image/') === 0
@@ -23,17 +24,14 @@ function menuImageUrl($path) {
         return $path;
     }
 
-    // Root-relative URL
     if (strpos($path, '/') === 0) {
         return $path;
     }
 
-    // Already relative to customer folder
     if (strpos($path, '../') === 0) {
         return $path;
     }
 
-    // Database stores paths such as assets/menu_images/photo.jpg
     return "../" . ltrim($path, "/");
 }
 
@@ -65,7 +63,13 @@ $stmt = $conn->prepare("
     LIMIT 1
 ");
 
-$stmt->bind_param("iis", $customerSessionId, $tableSessionId, $customerToken);
+$stmt->bind_param(
+    "iis",
+    $customerSessionId,
+    $tableSessionId,
+    $customerToken
+);
+
 $stmt->execute();
 $customer = $stmt->get_result()->fetch_assoc();
 $stmt->close();
@@ -75,13 +79,40 @@ if (!$customer) {
 }
 
 // =====================================
+// 1.1 UPDATE CUSTOMER ACTIVITY
+// =====================================
+
+// Customer က menu page ကို ပြန်ဖွင့်တဲ့အခါ
+// နောက်ဆုံးအသုံးပြုချိန်ကို update လုပ်မယ်။
+
+$stmt = $conn->prepare("
+    UPDATE customer_sessions
+    SET last_activity_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+      AND table_session_id = ?
+      AND customer_token = ?
+      AND status = 'ACTIVE'
+");
+
+$stmt->bind_param(
+    "iis",
+    $customerSessionId,
+    $tableSessionId,
+    $customerToken
+);
+
+$stmt->execute();
+$stmt->close();
+
+// =====================================
 // 2. GET TABLE INFORMATION
 // =====================================
 
 $stmt = $conn->prepare("
     SELECT table_number
     FROM restaurant_tables
-    WHERE id = ? AND branch_id = ?
+    WHERE id = ?
+      AND branch_id = ?
     LIMIT 1
 ");
 
@@ -126,13 +157,19 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         $action = $_POST["action"] ?? "";
 
+        // =====================================
         // TABLE FINISHED REQUEST
+        // =====================================
 
         if ($action === "table_finished") {
 
             $conn->begin_transaction();
 
             try {
+
+                // Lock table session.
+                // Cron နဲ့ Customer request တစ်ပြိုင်နက်ဖြစ်ရင်
+                // Duplicate CLEAN task မဖြစ်အောင် ကာကွယ်ပေးမယ်။
 
                 $stmt = $conn->prepare("
                     SELECT id, status
@@ -145,14 +182,24 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     FOR UPDATE
                 ");
 
-                $stmt->bind_param("iii", $tableSessionId, $branchId, $tableId);
+                $stmt->bind_param(
+                    "iii",
+                    $tableSessionId,
+                    $branchId,
+                    $tableId
+                );
+
                 $stmt->execute();
                 $activeTableSession = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
                 if (!$activeTableSession) {
-                    throw new Exception("This table session is no longer active.");
+                    throw new Exception(
+                        "This table session is no longer active."
+                    );
                 }
+
+                // Check existing CLEAN task
 
                 $stmt = $conn->prepare("
                     SELECT id, status
@@ -164,7 +211,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     FOR UPDATE
                 ");
 
-                $stmt->bind_param("ii", $branchId, $tableSessionId);
+                $stmt->bind_param(
+                    "ii",
+                    $branchId,
+                    $tableSessionId
+                );
+
                 $stmt->execute();
                 $existingTask = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -174,6 +226,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         "Your table has already been reported as finished. Please wait for the staff."
                     );
                 }
+
+                // Find assigned waiter
 
                 $stmt = $conn->prepare("
                     SELECT waiter_id
@@ -186,7 +240,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     LIMIT 1
                 ");
 
-                $stmt->bind_param("iii", $branchId, $tableId, $tableId);
+                $stmt->bind_param(
+                    "iii",
+                    $branchId,
+                    $tableId,
+                    $tableId
+                );
+
                 $stmt->execute();
                 $waiter = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -199,6 +259,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $waiterId = (int)$waiter["waiter_id"];
 
+                // Create CLEAN task
+
                 $stmt = $conn->prepare("
                     INSERT INTO waiter_tasks (
                         branch_id,
@@ -210,9 +272,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     VALUES (?, ?, ?, 'CLEAN', 'PENDING')
                 ");
 
-                $stmt->bind_param("iii", $branchId, $tableSessionId, $waiterId);
+                $stmt->bind_param(
+                    "iii",
+                    $branchId,
+                    $tableSessionId,
+                    $waiterId
+                );
+
                 $stmt->execute();
                 $stmt->close();
+
+                // Notify assigned waiter ONLY
 
                 $tableNumber = (string)$table["table_number"];
 
@@ -256,9 +326,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
         }
 
+        // =====================================
         // CART ACTIONS
+        // =====================================
 
-        elseif (in_array($action, ["add", "increase", "decrease", "remove"], true)) {
+        elseif (
+            in_array(
+                $action,
+                ["add", "increase", "decrease", "remove"],
+                true
+            )
+        ) {
 
             $branchMenuId = filter_var(
                 $_POST["branch_menu_id"] ?? null,
@@ -289,13 +367,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     LIMIT 1
                 ");
 
-                $stmt->bind_param("ii", $branchMenuId, $branchId);
+                $stmt->bind_param(
+                    "ii",
+                    $branchMenuId,
+                    $branchId
+                );
+
                 $stmt->execute();
                 $availableMenu = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
                 if (!$availableMenu) {
-                    throw new Exception("This menu is currently unavailable.");
+                    throw new Exception(
+                        "This menu is currently unavailable."
+                    );
                 }
 
                 $stmt = $conn->prepare("
@@ -322,7 +407,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $stmt->execute();
                 $stmt->close();
 
-                $_SESSION["menu_message"] = "Menu added to cart successfully.";
+                $_SESSION["menu_message"] =
+                    "Menu added to cart successfully.";
             }
 
             elseif ($action === "increase") {
@@ -443,7 +529,12 @@ $stmt = $conn->prepare("
     LIMIT 1
 ");
 
-$stmt->bind_param("ii", $branchId, $tableSessionId);
+$stmt->bind_param(
+    "ii",
+    $branchId,
+    $tableSessionId
+);
+
 $stmt->execute();
 $finishedTask = $stmt->get_result()->fetch_assoc();
 $stmt->close();
@@ -562,7 +653,13 @@ $stmt = $conn->prepare("
     ORDER BY mc.id ASC, m.id ASC
 ");
 
-$stmt->bind_param("iii", $branchId, $tableSessionId, $customerSessionId);
+$stmt->bind_param(
+    "iii",
+    $branchId,
+    $tableSessionId,
+    $customerSessionId
+);
+
 $stmt->execute();
 $cartResult = $stmt->get_result();
 
@@ -601,7 +698,11 @@ foreach ($menus as $menu) {
 }
 
 function h($value) {
-    return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
+    return htmlspecialchars(
+        (string)$value,
+        ENT_QUOTES,
+        "UTF-8"
+    );
 }
 
 ?>
@@ -1490,8 +1591,17 @@ a { -webkit-tap-highlight-color: transparent; }
                 <form method="POST"
                       onsubmit="return confirm('Are you sure you have finished dining?');">
 
-                    <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                    <input type="hidden" name="action" value="table_finished">
+                    <input
+                        type="hidden"
+                        name="csrf_token"
+                        value="<?= h($csrfToken) ?>"
+                    >
+
+                    <input
+                        type="hidden"
+                        name="action"
+                        value="table_finished"
+                    >
 
                     <button type="submit" class="finished-btn">
                         ✓ Table Finished
@@ -1580,7 +1690,6 @@ a { -webkit-tap-highlight-color: transparent; }
                     <?php foreach ($groupedMenus[$categoryId] as $menu): ?>
 
                         <?php
-                        // FIXED IMAGE PATH
                         $imagePath = menuImageUrl(
                             $menu["display_image"] ?? ""
                         );
@@ -1622,8 +1731,17 @@ a { -webkit-tap-highlight-color: transparent; }
 
                                     <form method="POST">
 
-                                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                                        <input type="hidden" name="action" value="add">
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?= h($csrfToken) ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="action"
+                                            value="add"
+                                        >
 
                                         <input
                                             type="hidden"
@@ -1705,8 +1823,10 @@ a { -webkit-tap-highlight-color: transparent; }
 
             <?php else: ?>
 
-                <span class="checkout-btn"
-                      style="opacity:.45;cursor:not-allowed;">
+                <span
+                    class="checkout-btn"
+                    style="opacity:.45;cursor:not-allowed;"
+                >
                     Checkout →
                 </span>
 
@@ -1746,8 +1866,17 @@ a { -webkit-tap-highlight-color: transparent; }
 
                             <form method="POST">
 
-                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                                <input type="hidden" name="action" value="decrease">
+                                <input
+                                    type="hidden"
+                                    name="csrf_token"
+                                    value="<?= h($csrfToken) ?>"
+                                >
+
+                                <input
+                                    type="hidden"
+                                    name="action"
+                                    value="decrease"
+                                >
 
                                 <input
                                     type="hidden"
@@ -1765,8 +1894,17 @@ a { -webkit-tap-highlight-color: transparent; }
 
                             <form method="POST">
 
-                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                                <input type="hidden" name="action" value="increase">
+                                <input
+                                    type="hidden"
+                                    name="csrf_token"
+                                    value="<?= h($csrfToken) ?>"
+                                >
+
+                                <input
+                                    type="hidden"
+                                    name="action"
+                                    value="increase"
+                                >
 
                                 <input
                                     type="hidden"
@@ -1780,8 +1918,17 @@ a { -webkit-tap-highlight-color: transparent; }
 
                             <form method="POST">
 
-                                <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                                <input type="hidden" name="action" value="remove">
+                                <input
+                                    type="hidden"
+                                    name="csrf_token"
+                                    value="<?= h($csrfToken) ?>"
+                                >
+
+                                <input
+                                    type="hidden"
+                                    name="action"
+                                    value="remove"
+                                >
 
                                 <input
                                     type="hidden"
@@ -1808,6 +1955,125 @@ a { -webkit-tap-highlight-color: transparent; }
     </div>
 
 </div>
+
+<!-- =====================================
+     CUSTOMER ACTIVITY HEARTBEAT
+====================================== -->
+
+<script>
+(function () {
+
+    "use strict";
+
+    const csrfToken = <?= json_encode($csrfToken) ?>;
+
+    let lastHeartbeat = 0;
+    let heartbeatRunning = false;
+
+    // Heartbeat endpoint is in the same customer folder.
+    const heartbeatUrl = "heartbeat.php";
+
+    async function sendHeartbeat(force = false) {
+
+        if (document.visibilityState !== "visible") {
+            return;
+        }
+
+        if (heartbeatRunning) {
+            return;
+        }
+
+        const now = Date.now();
+
+        // Avoid sending too many requests.
+        if (!force && now - lastHeartbeat < 30000) {
+            return;
+        }
+
+        heartbeatRunning = true;
+
+        try {
+
+            const body = new URLSearchParams();
+
+            body.append("csrf_token", csrfToken);
+
+            const response = await fetch(heartbeatUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body: body.toString(),
+                cache: "no-store"
+            });
+
+            if (response.ok) {
+                lastHeartbeat = Date.now();
+            }
+
+        } catch (error) {
+
+            // Network error ဖြစ်ပါက နောက် heartbeat မှာ ပြန်ကြိုးစားမယ်။
+
+        } finally {
+
+            heartbeatRunning = false;
+        }
+    }
+
+    // First heartbeat after page loads.
+    sendHeartbeat(true);
+
+    // Every 60 seconds while the page is visible.
+    setInterval(function () {
+        sendHeartbeat();
+    }, 60000);
+
+    // When customer returns to the menu tab.
+    document.addEventListener("visibilitychange", function () {
+
+        if (document.visibilityState === "visible") {
+            sendHeartbeat(true);
+        }
+
+    });
+
+    // Record activity when customer interacts with the page.
+    let interactionTimer = null;
+
+    function recordInteraction() {
+
+        if (interactionTimer !== null) {
+            return;
+        }
+
+        interactionTimer = setTimeout(function () {
+
+            interactionTimer = null;
+            sendHeartbeat();
+
+        }, 1000);
+    }
+
+    document.addEventListener("click", recordInteraction, {
+        passive: true
+    });
+
+    document.addEventListener("touchstart", recordInteraction, {
+        passive: true
+    });
+
+    document.addEventListener("keydown", recordInteraction, {
+        passive: true
+    });
+
+    document.addEventListener("scroll", recordInteraction, {
+        passive: true
+    });
+
+})();
+</script>
 
 </body>
 </html>
