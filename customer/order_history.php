@@ -519,8 +519,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         }
 
         // 7.10 GENERATE NEW DAILY ORDER NUMBER
-        // Queue number is NOT generated here.
-        // Counter assigns queue number after payment confirmation.
 
         $orderDate = date("Y-m-d");
 
@@ -697,9 +695,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $linkStmt->execute();
         $linkStmt->close();
 
-        // Do NOT insert order_queue here.
-        // Counter creates the queue after confirming payment.
-
         // 7.16 CANCEL OLD LEGACY WAITING QUEUE, IF ANY
 
         $oldQueueStmt = $conn->prepare("
@@ -774,7 +769,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 }
 
 // ============================================
-// 8. LOAD CUSTOMER ORDERS + KITCHEN STATUS
+// 8. LOAD CUSTOMER ORDERS + KITCHEN + WAITER STATUS
 // ============================================
 
 $stmt = $conn->prepare("
@@ -789,6 +784,16 @@ $stmt = $conn->prepare("
         o.created_at,
 
         kt.status AS kitchen_status,
+
+        (
+            SELECT wt.status
+            FROM waiter_tasks wt
+            WHERE wt.order_id = o.id
+              AND wt.branch_id = o.branch_id
+              AND wt.task_type = 'SERVE'
+            ORDER BY wt.id DESC
+            LIMIT 1
+        ) AS waiter_task_status,
 
         GROUP_CONCAT(
             CONCAT(oi.menu_name_snapshot, ' x ', oi.quantity)
@@ -1076,7 +1081,7 @@ h2 {
     color: #991b1b;
 }
 
-/* KITCHEN STATUS MESSAGE */
+/* KITCHEN AND WAITER STATUS MESSAGE */
 
 .kitchen-message {
     padding: 13px 15px;
@@ -1097,6 +1102,12 @@ h2 {
     background: #dcfce7;
     color: #166534;
     border-left: 4px solid #16a34a;
+}
+
+.served-message {
+    background: #f0fdf4;
+    color: #166534;
+    border-left: 4px solid #15803d;
 }
 
 .total {
@@ -1436,16 +1447,29 @@ h2 {
                 $order["queue_sequence"] !== null
             ) ? $order["queue_sequence"] : null;
 
-            // Use Kitchen status for the visible order status badge.
-            $kitchenStatus = $order["kitchen_status"] ?? "";
+            // =====================================
+            // CUSTOMER DISPLAY STATUS
+            // =====================================
 
-            $displayOrderStatus = in_array(
-                $kitchenStatus,
-                ["PREPARING", "READY"],
-                true
-            )
-                ? $kitchenStatus
-                : $order["order_status"];
+            $kitchenStatus = $order["kitchen_status"] ?? "";
+            $waiterTaskStatus = $order["waiter_task_status"] ?? "";
+
+            // Waiter completed SERVE task.
+            // Customer should see SERVED instead of READY.
+
+            if ($waiterTaskStatus === "COMPLETED") {
+
+                $displayOrderStatus = "SERVED";
+
+            } elseif (in_array($kitchenStatus, ["PREPARING", "READY"], true)) {
+
+                $displayOrderStatus = $kitchenStatus;
+
+            } else {
+
+                $displayOrderStatus = $order["order_status"];
+
+            }
 
             ?>
 
@@ -1500,18 +1524,24 @@ h2 {
 
                 </div>
 
-                <!-- KITCHEN STATUS MESSAGE -->
+                <!-- KITCHEN AND WAITER STATUS MESSAGE -->
 
-                <?php if ($kitchenStatus === "PREPARING"): ?>
+                <?php if ($displayOrderStatus === "SERVED"): ?>
+
+                    <div class="kitchen-message served-message">
+                        ✓ အစားအသောက်များကို သင့်စားပွဲသို့ ပို့ဆောင်ပြီးပါပြီ။ ကျေးဇူးတင်ပါတယ်။
+                    </div>
+
+                <?php elseif ($displayOrderStatus === "PREPARING"): ?>
 
                     <div class="kitchen-message preparing-message">
                         🍳 ဟင်းပွဲများ ပြင်ဆင်နေပါပြီ။ ခေတ္တစောင့်ဆိုင်းပေးပါ။
                     </div>
 
-                <?php elseif ($kitchenStatus === "READY"): ?>
+                <?php elseif ($displayOrderStatus === "READY"): ?>
 
                     <div class="kitchen-message ready-message">
-                        ✓ ဟင်းပွဲများ အဆင်သင့်ဖြစ်ပါပြီ။ 
+                        ✓ ဟင်းပွဲများ အဆင်သင့်ဖြစ်ပါပြီ။
                     </div>
 
                 <?php endif; ?>
