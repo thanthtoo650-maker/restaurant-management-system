@@ -28,6 +28,30 @@ function e($value) {
 }
 
 // ============================================
+// UTC TO YANGON TIME CONVERTER
+// ============================================
+
+function yangonTime($datetime) {
+    if (empty($datetime)) {
+        return "";
+    }
+
+    try {
+        $utc = new DateTimeZone("UTC");
+        $yangon = new DateTimeZone("Asia/Yangon");
+
+        $date = new DateTimeImmutable($datetime, $utc);
+
+        return $date
+            ->setTimezone($yangon)
+            ->format("d-m-Y h:i A");
+
+    } catch (Exception $e) {
+        return $datetime;
+    }
+}
+
+// ============================================
 // AJAX DASHBOARD DATA
 // ============================================
 
@@ -666,6 +690,11 @@ $stmt->execute();
 $result = $stmt->get_result();
 
 while ($row = $result->fetch_assoc()) {
+    // Convert Waiter notification time from UTC to Yangon time
+    $row["waiter_notified_at"] = yangonTime(
+        $row["waiter_notified_at"]
+    );
+
     $waitingTables[] = $row;
 }
 $stmt->close();
@@ -1146,7 +1175,6 @@ body {
 </main>
 
 <script>
-
 
 let soundEnabled = false;
 let audioContext = null;
