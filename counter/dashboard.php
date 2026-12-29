@@ -914,16 +914,63 @@ body {
 
 .table-list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
 }
 
 .table-item {
     border: 1px solid #e5e7eb;
-    border-left: 5px solid #0d9488;
-    border-radius: 9px;
-    padding: 18px;
+    border-left: 4px solid #0d9488;
+    border-radius: 8px;
+    padding: 12px;
     background: #fff;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.table-item h4 {
+    font-size: 15px;
+    margin: 0 0 9px;
+}
+
+.table-item p {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+}
+
+.table-section {
+    padding: 15px;
+    margin-top: 18px;
+}
+
+.ready-status {
+    font-size: 11px;
+    padding: 4px 7px;
+    margin: 5px 0 9px;
+}
+
+.close-button {
+    width: 100%;
+    padding: 9px 8px;
+    font-size: 12px;
+    border-radius: 6px;
+}
+
+/* Tablet - တစ်တန်း ၂ ခု */
+@media (max-width: 1000px) {
+    .table-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Mobile - တစ်တန်း ၁ ခု */
+@media (max-width: 600px) {
+    .table-list {
+        grid-template-columns: 1fr;
+    }
 }
 
 .table-item h4 {
