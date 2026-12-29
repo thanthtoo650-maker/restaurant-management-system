@@ -233,19 +233,36 @@ function e($value) {
     );
 }
 
+// =====================================
+// YANGON TIME CONVERSION
+// Database UTC -> Asia/Yangon
+// =====================================
+
 function formatDateTime($value) {
 
     if (empty($value)) {
         return "-";
     }
 
-    $timestamp = strtotime($value);
+    try {
 
-    if (!$timestamp) {
+        $utcTimezone = new DateTimeZone("UTC");
+
+        $yangonTimezone = new DateTimeZone("Asia/Yangon");
+
+        $date = new DateTimeImmutable(
+            $value,
+            $utcTimezone
+        );
+
+        return $date
+            ->setTimezone($yangonTimezone)
+            ->format("d M Y, h:i:s A");
+
+    } catch (Exception $e) {
+
         return "-";
     }
-
-    return date("d M Y, h:i:s A", $timestamp);
 }
 
 function formatMoney($value) {
@@ -1174,7 +1191,7 @@ a {
                     </div>
 
                     <div class="detail">
-                        <small>Order Created At</small>
+                        <small>Order Created At (Yangon Time)</small>
                         <strong>
                             <?= e(formatDateTime($order["order_created_at"])) ?>
                         </strong>
@@ -1345,7 +1362,7 @@ a {
                                     </div>
 
                                     <div class="payment-detail">
-                                        <small>Submitted At</small>
+                                        <small>Submitted At (Yangon Time)</small>
                                         <strong>
                                             <?= e(formatDateTime($payment["payment_created_at"])) ?>
                                         </strong>
@@ -1396,7 +1413,7 @@ a {
                                         </p>
 
                                         <p>
-                                            <strong>Rejected At:</strong><br>
+                                            <strong>Rejected At (Yangon Time):</strong><br>
                                             <?= e(formatDateTime($payment["rejected_at"])) ?>
                                         </p>
 
@@ -1490,7 +1507,6 @@ a {
 
                                             <div class="payment-action-buttons">
 
-                                                <!-- NORMAL CONFIRM -->
                                                 <button
                                                     type="submit"
                                                     name="action"
@@ -1500,7 +1516,6 @@ a {
                                                     ✓ Confirm Payment
                                                 </button>
 
-                                                <!-- REJECT / OVERPAID BUTTON -->
                                                 <button
                                                     type="submit"
                                                     name="action"
@@ -1574,18 +1589,12 @@ document.querySelectorAll(".reason-select").forEach(function(select) {
 
         const reason = this.value;
 
-        // Update message
         if (rejectionMessages[reason]) {
             messageBox.textContent = rejectionMessages[reason];
         } else {
             messageBox.textContent =
                 "Payment decision message will appear here.";
         }
-
-        // =================================
-        // OVERPAID SELECTED
-        // Show ONLY Confirm Order Paid
-        // =================================
 
         if (reason === "OVERPAID") {
 
@@ -1594,10 +1603,8 @@ document.querySelectorAll(".reason-select").forEach(function(select) {
             overpaidInput.disabled = false;
             overpaidInput.required = true;
 
-            // Hide normal Confirm Payment
             confirmButton.style.display = "none";
 
-            // Show only Overpaid confirmation button
             rejectButton.style.display = "block";
             rejectButton.textContent = "✓ Confirm Order Paid";
 
@@ -1605,7 +1612,6 @@ document.querySelectorAll(".reason-select").forEach(function(select) {
 
         } else {
 
-            // Hide overpaid input
             overpaidField.classList.remove("visible");
 
             overpaidInput.disabled = true;
@@ -1613,10 +1619,6 @@ document.querySelectorAll(".reason-select").forEach(function(select) {
             overpaidInput.value = "";
 
             rejectButton.classList.remove("overpaid-button");
-
-            // =================================
-            // UNDERPAID / WRONG SCREENSHOT
-            // =================================
 
             if (
                 reason === "UNDERPAID" ||
@@ -1629,9 +1631,6 @@ document.querySelectorAll(".reason-select").forEach(function(select) {
                 rejectButton.textContent = "Submit Decision";
 
             } else {
-
-                // No reason selected:
-                // Show only normal Confirm Payment
 
                 confirmButton.style.display = "block";
                 rejectButton.style.display = "none";
@@ -1658,10 +1657,6 @@ function confirmReject(form, event) {
 
     const reason = form.querySelector(".reason-select").value;
 
-    // =================================
-    // NORMAL CONFIRM PAYMENT
-    // =================================
-
     if (action === "confirm") {
 
         if (reason !== "") {
@@ -1679,20 +1674,12 @@ function confirmReject(form, event) {
         );
     }
 
-    // =================================
-    // VALIDATE REASON
-    // =================================
-
     if (!rejectionMessages[reason]) {
 
         alert("Please select a payment decision.");
 
         return false;
     }
-
-    // =================================
-    // OVERPAYMENT CONFIRMATION
-    // =================================
 
     if (reason === "OVERPAID") {
 
@@ -1723,10 +1710,6 @@ function confirmReject(form, event) {
         );
     }
 
-    // =================================
-    // UNDERPAID / WRONG SCREENSHOT
-    // =================================
-
     return confirm(
         "Are you sure you want to reject this payment?\n\n" +
         rejectionMessages[reason] +
@@ -1739,7 +1722,6 @@ function confirmReject(form, event) {
 // 4. INITIALIZE BUTTONS
 // =====================================
 
-// Set correct initial button visibility
 document.querySelectorAll(".reason-select").forEach(function(select) {
     select.dispatchEvent(new Event("change"));
 });
