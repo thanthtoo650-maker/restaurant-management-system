@@ -4,6 +4,25 @@ require_once "../config/database.php";
 
 date_default_timezone_set("Asia/Yangon");
 
+// Convert UTC database datetime to Yangon 12-hour time
+function yangonTime($datetime) {
+    if (empty($datetime)) {
+        return "";
+    }
+
+    try {
+        $utc = new DateTimeZone("UTC");
+        $yangon = new DateTimeZone("Asia/Yangon");
+
+        $date = new DateTimeImmutable($datetime, $utc);
+
+        return $date->setTimezone($yangon)->format("d-m-Y h:i A");
+
+    } catch (Exception $e) {
+        return $datetime;
+    }
+}
+
 if (!isset($_SESSION["user_id"]) || strtoupper($_SESSION["role"] ?? "") !== "WAITER") {
     header("Location: ../auth/login.php");
     exit;
@@ -45,6 +64,7 @@ if (isset($_GET["check_notifications"])) {
     $notifications = [];
 
     while ($row = $result->fetch_assoc()) {
+        $row["created_at"] = yangonTime($row["created_at"]);
         $notifications[] = $row;
     }
     $stmt->close();
@@ -378,6 +398,7 @@ $stmt->execute();
 $result = $stmt->get_result();
 
 while ($row = $result->fetch_assoc()) {
+    $row["created_at"] = yangonTime($row["created_at"]);
     $tasks[] = $row;
 }
 $stmt->close();
@@ -416,6 +437,7 @@ $notificationStmt->execute();
 $notificationResult = $notificationStmt->get_result();
 
 while ($row = $notificationResult->fetch_assoc()) {
+    $row["created_at"] = yangonTime($row["created_at"]);
     $notifications[] = $row;
 }
 $notificationStmt->close();
@@ -1075,7 +1097,6 @@ function showTab(tabName) {
         );
     });
 
-    // Remember currently selected tab during this page session
     sessionStorage.setItem("waiterActiveTab", tabName);
 }
 
@@ -1085,7 +1106,6 @@ tabButtons.forEach(button => {
     });
 });
 
-// Restore selected tab
 const savedTab = sessionStorage.getItem("waiterActiveTab");
 
 if (savedTab && document.getElementById("tab-" + savedTab)) {
@@ -1167,7 +1187,6 @@ async function checkNotifications() {
         document.getElementById("notificationTabCount").textContent =
             data.unread_count;
 
-        // First check establishes baseline
         if (initialNotificationIds === null) {
             initialNotificationIds = currentIds;
             return;
